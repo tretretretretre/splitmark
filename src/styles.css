@@ -2,34 +2,36 @@
 @import "tw-animate-css";
 
 @theme {
-  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --color-background: #0a0b0d;
-  --color-foreground: #eef0f4;
-  --color-card: #12141a;
-  --color-card-foreground: #eef0f4;
-  --color-popover: #16181f;
-  --color-popover-foreground: #eef0f4;
-  --color-muted: #1a1d26;
-  --color-muted-foreground: #8b919d;
-  --color-border: #2a2e38;
-  --color-input: #2a2e38;
-  --color-primary: #dfe6ee;
-  --color-primary-foreground: #0a0b0d;
-  --color-secondary: #1c2028;
-  --color-secondary-foreground: #eef0f4;
-  --color-accent: #222733;
-  --color-accent-foreground: #eef0f4;
-  --color-destructive: #c45c5c;
-  --color-destructive-foreground: #f7ecec;
-  --color-ring: #b7c4ce;
-  --color-playhead: #f4f1ea;
-  --color-marker: #5ec2c0;
-  --color-clip-a: #182029;
-  --color-clip-b: #1c2732;
-  --color-clip-selected: #2a4450;
-  --color-warning: #c4a15c;
+  --color-background: #eef2f6;
+  --color-foreground: #15181e;
+  --color-card: #f7f9fb;
+  --color-card-foreground: #15181e;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #15181e;
+  --color-muted: #e4e9ef;
+  --color-muted-foreground: #5f6874;
+  --color-border: #d0d7e0;
+  --color-input: #d0d7e0;
+  --color-primary: #c31f3a;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #e4e9ef;
+  --color-secondary-foreground: #15181e;
+  --color-accent: #dce3eb;
+  --color-accent-foreground: #15181e;
+  --color-destructive: #c31f3a;
+  --color-destructive-foreground: #ffffff;
+  --color-ring: #1a7a74;
+  --color-playhead: #c31f3a;
+  --color-marker: #1a7a74;
+  --color-clip-a: #e8edf3;
+  --color-clip-b: #dde4ec;
+  --color-clip-selected: #c5d8d6;
+  --color-warning: #b5812a;
+  --color-well: #1a1d24;
+  --color-well-foreground: #eef2f6;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -37,7 +39,10 @@
   --radius-xl: 24px;
   --radius: 10px;
 
-  --shadow-panel: 0 12px 40px -24px rgb(0 0 0 / 0.7);
+  --shadow-panel: 0 18px 40px -28px rgb(21 24 30 / 0.28);
+  --shadow-well: 0 0 0 1px rgb(21 24 30 / 0.08), 0 28px 48px -24px rgb(21 24 30 / 0.38);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -69,8 +74,34 @@
   }
 
   ::selection {
-    background: color-mix(in oklab, var(--color-marker) 35%, transparent);
+    background: color-mix(in oklab, var(--color-marker) 28%, transparent);
     color: var(--color-foreground);
+  }
+
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1;
+    border: 1px solid var(--color-border);
+    background: var(--color-card);
+    border-radius: 5px;
+    padding: 0.2rem 0.4rem;
+    color: var(--color-foreground);
+    box-shadow: 0 1px 0 var(--color-border);
+  }
+}
+
+@layer utilities {
+  .sprocket-rail {
+    background-color: var(--color-foreground);
+    background-image: radial-gradient(
+      circle at 50% 50%,
+      var(--color-background) 38%,
+      transparent 40%
+    );
+    background-size: 100% 18px;
+    background-repeat: repeat-y;
   }
 }
 

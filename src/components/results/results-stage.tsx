@@ -62,17 +62,19 @@ export function ResultsStage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Button size="sm" variant="outline" onClick={onSelectAll}>
-          Select all
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onClear}>
-          Clear
-        </Button>
-        <span className="text-muted-foreground font-mono text-xs tabular-nums">
-          {selected.length} selected
-        </span>
-        <div className="ml-auto flex flex-wrap gap-2">
+      <div className="border-border bg-card flex flex-col gap-2 border-b px-3 py-2 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={onSelectAll}>
+            Select all
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onClear}>
+            Clear
+          </Button>
+          <span className="text-muted-foreground font-mono text-xs tabular-nums">
+            {selected.length} of {clips.length} selected
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
           <Button size="sm" onClick={onZip} disabled={selected.length === 0}>
             <Download className="size-3.5" />
             ZIP selected
@@ -106,15 +108,17 @@ export function ResultsStage({
         </div>
       </div>
       {playing ? (
-        <div className="bg-background border-border border-b p-3">
+        <div className="border-border border-b p-3">
           {playing.hasVideo ? (
-            <video
-              key={playing.filename}
-              className="mx-auto max-h-72 w-full max-w-3xl rounded-lg"
-              src={fileUrl(sessionId, playing.filename)}
-              controls
-              autoPlay
-            />
+            <div className="bg-well shadow-well mx-auto w-full max-w-3xl overflow-hidden rounded-xl p-2">
+              <video
+                key={playing.filename}
+                className="max-h-72 w-full rounded-md"
+                src={fileUrl(sessionId, playing.filename)}
+                controls
+                autoPlay
+              />
+            </div>
           ) : (
             <audio
               key={playing.filename}
@@ -127,7 +131,7 @@ export function ResultsStage({
         </div>
       ) : null}
       <ScrollArea className="min-h-0 flex-1">
-        <ul className="divide-border divide-y">
+        <ul className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3">
           {clips.map((clip) => {
             const image = images.find((i) => i.clipId === clip.id);
             const transcript = transcripts.find((t) => t.clipId === clip.id);
@@ -136,74 +140,80 @@ export function ResultsStage({
               <li
                 key={clip.id}
                 className={cn(
-                  "flex gap-3 px-3 py-3",
-                  checked ? "bg-accent/40" : undefined,
+                  "border-border bg-card overflow-hidden rounded-xl border shadow-panel",
+                  checked && "ring-marker/40 ring-2",
                 )}
               >
-                <Checkbox
-                  checked={checked}
-                  onCheckedChange={() => onToggle(clip.id)}
-                  aria-label={`Select clip ${clip.index + 1}`}
-                  className="mt-2"
-                />
-                <div className="bg-muted size-16 shrink-0 overflow-hidden rounded-md">
-                  {image ? (
-                    <img
-                      src={fileUrl(sessionId, image.filename)}
-                      alt=""
-                      className="size-full object-cover"
-                    />
-                  ) : clip.hasVideo ? (
-                    <video
-                      src={`${fileUrl(sessionId, clip.filename)}#t=0.05`}
-                      className="size-full object-cover"
-                      muted
-                      playsInline
-                      preload="metadata"
-                    />
-                  ) : (
-                    <div className="text-muted-foreground flex size-full items-center justify-center font-mono text-xs">
-                      {String(clip.index + 1).padStart(3, "0")}
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <p className="text-sm font-medium">Clip {clip.index + 1}</p>
-                    <p className="text-muted-foreground font-mono text-xs tabular-nums">
-                      {clip.filename}
+                <div className="flex gap-3 p-3">
+                  <Checkbox
+                    checked={checked}
+                    onCheckedChange={() => onToggle(clip.id)}
+                    aria-label={`Select clip ${clip.index + 1}`}
+                    className="mt-1"
+                  />
+                  <div className="bg-muted size-20 shrink-0 overflow-hidden rounded-md">
+                    {image ? (
+                      <img
+                        src={fileUrl(sessionId, image.filename)}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                    ) : clip.hasVideo ? (
+                      <video
+                        src={`${fileUrl(sessionId, clip.filename)}#t=0.05`}
+                        className="size-full object-cover"
+                        muted
+                        playsInline
+                        preload="metadata"
+                      />
+                    ) : (
+                      <div className="text-muted-foreground flex size-full items-center justify-center font-mono text-xs">
+                        {String(clip.index + 1).padStart(3, "0")}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-2xl leading-none font-medium tracking-tight tabular-nums">
+                      {formatDurationSeconds(clip.durationMs)}
+                    </p>
+                    <p className="mt-1.5 text-sm font-medium">
+                      Clip {String(clip.index + 1).padStart(2, "0")}
+                    </p>
+                    <p className="text-muted-foreground mt-0.5 font-mono text-[11px] tabular-nums">
+                      {formatTimecode(clip.startMs)} → {formatTimecode(clip.endMs)}
+                    </p>
+                    <p className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
+                      {clip.filename} · {formatBytes(clip.sizeBytes)}
                     </p>
                   </div>
-                  <p className="text-muted-foreground mt-1 font-mono text-xs tabular-nums">
-                    {formatTimecode(clip.startMs)} → {formatTimecode(clip.endMs)} ·{" "}
-                    {formatDurationSeconds(clip.durationMs)} · {formatBytes(clip.sizeBytes)}
-                  </p>
-                  {transcript ? (
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={playingId === clip.id ? "Hide player" : "Play clip"}
+                      onClick={() => onPlay(playingId === clip.id ? null : clip.id)}
+                    >
+                      {playingId === clip.id ? <Pause /> : <Play />}
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Download clip"
+                      onClick={() => onDownloadOne(clip.filename)}
+                    >
+                      <Download />
+                    </Button>
+                  </div>
+                </div>
+                {transcript ? (
+                  <div className="border-border border-t px-3 pb-3">
                     <TranscriptEditor
                       sessionId={sessionId}
                       transcript={transcript}
                       onSaved={onTranscriptSaved}
                     />
-                  ) : null}
-                </div>
-                <div className="flex shrink-0 flex-col gap-1">
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={playingId === clip.id ? "Hide player" : "Play clip"}
-                    onClick={() => onPlay(playingId === clip.id ? null : clip.id)}
-                  >
-                    {playingId === clip.id ? <Pause /> : <Play />}
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Download clip"
-                    onClick={() => onDownloadOne(clip.filename)}
-                  >
-                    <Download />
-                  </Button>
-                </div>
+                  </div>
+                ) : null}
               </li>
             );
           })}

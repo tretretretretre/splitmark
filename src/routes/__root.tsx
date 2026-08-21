@@ -17,7 +17,7 @@ export const Route = createRootRoute({
         name: "description",
         content: "Precision clip splitting for video and audio. Automatic 5–10 second cuts or manual markers.",
       },
-      { name: "theme-color", content: "#0a0b0d" },
+      { name: "theme-color", content: "#eef2f6" },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
@@ -28,12 +28,12 @@ export const Route = createRootRoute({
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap",
       },
     ],
   }),
   component: () => (
-    <html lang="en" className="dark antialiased" suppressHydrationWarning>
+    <html lang="en" className="antialiased" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
@@ -45,10 +45,10 @@ export const Route = createRootRoute({
           </TooltipProvider>
         </AuthProvider>
         <Toaster
-          theme="dark"
+          theme="light"
           position="bottom-right"
           toastOptions={{
-            className: "bg-card text-card-foreground border-border font-sans",
+            className: "bg-popover text-popover-foreground border-border font-sans",
           }}
         />
         <Scripts />

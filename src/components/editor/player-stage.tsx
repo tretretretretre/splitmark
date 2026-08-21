@@ -97,29 +97,31 @@ export function PlayerStage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="bg-background relative flex min-h-0 flex-1 items-center justify-center p-3 md:p-5">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center p-3 md:p-5">
         {kind === "video" ? (
-          <video
-            ref={(n) => {
-              mediaRef.current = n;
-            }}
-            src={src}
-            className="max-h-[min(52vh,560px)] w-full rounded-lg object-contain"
-            playsInline
-            onTimeUpdate={onTime}
-            onPlay={() => onPlaying(true)}
-            onPause={() => onPlaying(false)}
-            onEnded={() => onPlaying(false)}
-          />
+          <div className="bg-well shadow-well w-full max-w-5xl overflow-hidden rounded-xl p-2">
+            <video
+              ref={(n) => {
+                mediaRef.current = n;
+              }}
+              src={src}
+              className="max-h-[min(48vh,520px)] w-full rounded-md object-contain"
+              playsInline
+              onTimeUpdate={onTime}
+              onPlay={() => onPlaying(true)}
+              onPause={() => onPlaying(false)}
+              onEnded={() => onPlaying(false)}
+            />
+          </div>
         ) : (
-          <div className="bg-card border-border flex h-[min(42vh,380px)] w-full max-w-3xl flex-col items-center justify-center rounded-xl border">
+          <div className="bg-well text-well-foreground shadow-well flex h-[min(38vh,340px)] w-full max-w-3xl flex-col items-center justify-center rounded-xl px-6">
             <div className="relative flex size-28 items-center justify-center">
-              <span className="border-border absolute inset-0 rounded-full border" />
-              <span className="border-marker/40 absolute inset-3 rounded-full border" />
-              <span className="bg-marker/80 size-3 rounded-full" />
+              <span className="border-well-foreground/20 absolute inset-0 rounded-full border" />
+              <span className="border-marker/50 absolute inset-3 rounded-full border" />
+              <span className="bg-playhead size-3 rounded-full" />
             </div>
             <p className="mt-5 text-sm font-medium">{asset.originalName}</p>
-            <p className="text-muted-foreground mt-1 font-mono text-xs tabular-nums">
+            <p className="text-well-foreground/60 mt-1 font-mono text-xs tabular-nums">
               {formatTimecode(asset.metadata.durationMs)} · audio
             </p>
             <audio
@@ -136,7 +138,7 @@ export function PlayerStage({
           </div>
         )}
       </div>
-      <div className="border-border flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2">
+      <div className="border-border bg-card flex flex-col gap-2 border-t px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1">
           <IconTip label="Previous clip">
             <Button size="icon-sm" variant="ghost" onClick={onPrev} aria-label="Previous clip">
@@ -148,7 +150,12 @@ export function PlayerStage({
               <SkipBack />
             </Button>
           </IconTip>
-          <Button size="icon" onClick={onTogglePlay} aria-label={isPlaying ? "Pause" : "Play"}>
+          <Button
+            size="icon"
+            className="bg-foreground text-background hover:opacity-90"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? "Pause" : "Play"}
+          >
             {isPlaying ? <Pause /> : <Play />}
           </Button>
           <IconTip label="Jump to clip end">
@@ -174,15 +181,25 @@ export function PlayerStage({
             </Button>
           </IconTip>
         </div>
-        <div className="font-mono text-sm tabular-nums">
+        <div className="font-mono text-base tabular-nums tracking-tight sm:text-lg">
           <span>{formatTimecode(playheadMs)}</span>
-          <span className="text-muted-foreground"> / {formatTimecode(asset.metadata.durationMs)}</span>
+          <span className="text-muted-foreground">
+            {" "}
+            / {formatTimecode(asset.metadata.durationMs)}
+          </span>
         </div>
-        <p className="text-muted-foreground text-xs">
-          {selected
-            ? `Clip ${selected.index + 1} of ${clips.length} · ${formatTimecode(selected.startMs)}–${formatTimecode(selected.endMs)}`
-            : `${clips.length} clips`}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="bg-muted rounded-md px-2 py-1 font-mono text-xs tabular-nums">
+            {selected
+              ? `Clip ${selected.index + 1} of ${clips.length} · ${formatTimecode(selected.startMs)}–${formatTimecode(selected.endMs)}`
+              : `${clips.length} clips`}
+          </p>
+          <p className="text-muted-foreground hidden items-center gap-1.5 text-xs lg:flex">
+            <kbd>Space</kbd>
+            <kbd>M</kbd>
+            <kbd>L</kbd>
+          </p>
+        </div>
       </div>
     </div>
   );

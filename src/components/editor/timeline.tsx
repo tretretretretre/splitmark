@@ -278,8 +278,10 @@ export function EditorTimeline(props: TimelineProps) {
           onPointerMove={(e) => setHoverMs(timeFromX(e.clientX))}
           onPointerLeave={() => setHoverMs(null)}
         >
-          <div className="border-border text-muted-foreground relative border-b font-mono text-[10px]" style={{ height: RULER_H }}>
-            {ticks.map((t) => (
+          <div className="border-border bg-muted/50 text-muted-foreground relative border-b font-mono text-[10px]" style={{ height: RULER_H }}>
+            {ticks
+              .filter((t) => t > 0 && t < props.durationMs)
+              .map((t) => (
               <span
                 key={t}
                 className="absolute top-1.5 tabular-nums"
@@ -315,12 +317,12 @@ export function EditorTimeline(props: TimelineProps) {
                   className={cn(
                     "absolute top-1 h-6 overflow-hidden rounded-sm px-2 text-left text-[11px] font-medium",
                     unresolved
-                      ? "bg-destructive/80 text-destructive-foreground"
+                      ? "bg-destructive text-destructive-foreground"
                       : selected
                         ? "bg-clip-selected text-foreground"
                         : clip.index % 2
-                          ? "bg-clip-b"
-                          : "bg-clip-a",
+                          ? "bg-clip-b text-foreground"
+                          : "bg-clip-a text-foreground",
                   )}
                   style={{ left, width: w }}
                 >
@@ -390,7 +392,13 @@ export function EditorTimeline(props: TimelineProps) {
                 />
                 <span className={cn("w-px flex-1", valid ? "bg-marker" : "bg-destructive")} />
                 {locked ? (
-                  <span className="bg-popover text-popover-foreground border-border absolute -top-5 whitespace-nowrap rounded-md border px-1.5 py-0.5 font-mono text-[10px] tabular-nums">
+                  <span
+                    className={cn(
+                      "bg-popover text-popover-foreground border-border absolute -top-5 whitespace-nowrap rounded-md border px-1.5 py-0.5 font-mono text-[10px] tabular-nums",
+                      marker.kind === "start" && "left-0",
+                      marker.kind === "end" && "right-0 left-auto",
+                    )}
+                  >
                     {label}
                   </span>
                 ) : active ? (

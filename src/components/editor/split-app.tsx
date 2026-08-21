@@ -95,9 +95,12 @@ export function SplitApp() {
   }, [store]);
 
   const watchJob = useCallback(async (jobId: string, onDone?: (job: typeof store.job) => void) => {
+    const sessionId = useEditorStore.getState().sessionId;
     store.setPhase("processing");
     const tick = async (): Promise<void> => {
+      if (useEditorStore.getState().sessionId !== sessionId) return;
       const data = await pollJob(jobId);
+      if (useEditorStore.getState().sessionId !== sessionId) return;
       store.setJob(data.job);
       store.setResults({
         clips: data.clips,
@@ -256,25 +259,28 @@ export function SplitApp() {
     store.setPlayhead(next.startMs);
   }
 
+  const jobStageMatch = store.job?.stage.match(/(\d+)\s+of\s+(\d+)/i);
+  const jobCurrent = jobStageMatch ? Number(jobStageMatch[1]) : store.job?.current ?? 0;
+  const jobTotal = jobStageMatch ? Number(jobStageMatch[2]) : store.job?.total ?? 0;
   const jobPct =
-    store.job && store.job.total > 0
-      ? Math.round((store.job.current / store.job.total) * 100)
+    jobTotal > 0
+      ? Math.round((jobCurrent / jobTotal) * 100)
       : store.job?.status === "completed"
         ? 100
         : 8;
 
   return (
     <div className="bg-background text-foreground flex min-h-dvh flex-col">
-      <header className="border-border flex h-14 shrink-0 items-center gap-3 border-b px-3">
-        <div className="flex items-center gap-2">
-          <span className="bg-playhead block h-4 w-px" />
+      <header className="border-border bg-card/70 flex h-14 shrink-0 items-center gap-3 border-b px-3 backdrop-blur-sm">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BrandMark />
           <span className="text-sm font-semibold tracking-tight">Splitmark</span>
+          {store.asset ? (
+            <p className="text-muted-foreground hidden min-w-0 truncate font-mono text-xs md:block">
+              {store.asset.originalName}
+            </p>
+          ) : null}
         </div>
-        {store.asset ? (
-          <p className="text-muted-foreground hidden min-w-0 truncate text-sm md:block">
-            {store.asset.originalName}
-          </p>
-        ) : null}
         <div className="ml-auto flex items-center gap-2">
           {store.phase === "editing" || store.phase === "results" ? (
             <Button size="sm" variant="ghost" onClick={() => setConfirmReset(true)}>
@@ -300,97 +306,102 @@ export function SplitApp() {
 
       {store.phase === "editing" && store.asset ? (
         <>
-          <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
-            <div className="flex rounded-md border border-border p-0.5">
-              <ModeBtn
-                active={store.mode === "auto"}
-                onClick={() => store.setMode("auto")}
-              >
-                Auto
-              </ModeBtn>
-              <ModeBtn
-                active={store.mode === "manual"}
-                onClick={() => store.setMode("manual")}
-              >
-                Manual
-              </ModeBtn>
-            </div>
-            {store.mode === "auto" ? (
-              <div className="flex flex-wrap gap-1">
-                {AUTO_DURATIONS_MS.map((ms) => (
-                  <button
-                    key={ms}
-                    type="button"
-                    onClick={() => store.setAutoDuration(ms)}
-                    className={cn(
-                      "h-8 rounded-md px-2.5 font-mono text-xs tabular-nums",
-                      store.autoDurationMs === ms
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-secondary text-secondary-foreground hover:bg-accent",
-                    )}
+          <div className="border-border bg-card flex flex-col gap-2 border-b px-3 py-2 lg:flex-row lg:items-center">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="border-border flex rounded-md border p-0.5">
+                <ModeBtn
+                  active={store.mode === "auto"}
+                  onClick={() => store.setMode("auto")}
+                >
+                  Auto
+                </ModeBtn>
+                <ModeBtn
+                  active={store.mode === "manual"}
+                  onClick={() => store.setMode("manual")}
+                >
+                  Manual
+                </ModeBtn>
+              </div>
+              {store.mode === "auto" ? (
+                <div className="flex flex-wrap gap-1">
+                  {AUTO_DURATIONS_MS.map((ms) => (
+                    <button
+                      key={ms}
+                      type="button"
+                      onClick={() => store.setAutoDuration(ms)}
+                      className={cn(
+                        "h-9 min-w-9 rounded-md px-2.5 font-mono text-xs tabular-nums",
+                        store.autoDurationMs === ms
+                          ? "bg-foreground text-background"
+                          : "bg-secondary text-secondary-foreground hover:bg-accent",
+                      )}
+                    >
+                      {ms / 1000}s
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => store.addMarkerAt(store.playheadMs)}
                   >
-                    {ms / 1000}s
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => store.addMarkerAt(store.playheadMs)}
-                >
-                  <Plus className="size-3.5" />
-                  Add split
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={
-                    (!store.selectedMarkerId ||
-                      store.markers.some(
-                        (m) => m.id === store.selectedMarkerId && isLockedMarker(m),
-                      )) &&
-                    !store.selectedClipId
+                    <Plus className="size-3.5" />
+                    Add split
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={
+                      (!store.selectedMarkerId ||
+                        store.markers.some(
+                          (m) => m.id === store.selectedMarkerId && isLockedMarker(m),
+                        )) &&
+                      !store.selectedClipId
+                    }
+                    onClick={() => store.deleteSelectedSplit()}
+                  >
+                    <Trash2 className="size-3.5" />
+                    Delete split
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setConfirmClear(true)}>
+                    Clear markers
+                  </Button>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+              <label className="text-muted-foreground flex items-center gap-2 text-xs">
+                Cut
+                <select
+                  className="bg-secondary border-border text-foreground h-9 rounded-md border px-2"
+                  value={store.cutMode}
+                  onChange={(e) =>
+                    store.setCutMode(e.target.value as "accurate" | "fast-copy")
                   }
-                  onClick={() => store.deleteSelectedSplit()}
                 >
-                  <Trash2 className="size-3.5" />
-                  Delete split
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirmClear(true)}>
-                  Clear markers
-                </Button>
-              </div>
-            )}
-            <label className="text-muted-foreground ml-auto flex items-center gap-2 text-xs">
-              Cut
-              <select
-                className="bg-secondary border-border h-8 rounded-md border px-2 text-foreground"
-                value={store.cutMode}
-                onChange={(e) =>
-                  store.setCutMode(e.target.value as "accurate" | "fast-copy")
-                }
+                  <option value="accurate">Accurate (re-encode)</option>
+                  <option value="fast-copy">Fast stream copy</option>
+                </select>
+              </label>
+              <Badge variant={layout.valid ? "marker" : "outline"}>
+                {layout.valid
+                  ? `${layout.clips.length} clips · ready`
+                  : longClips.length
+                    ? `${longClips.length} region${longClips.length === 1 ? "" : "s"} over 10s`
+                    : layout.issues[0]?.message ?? "Invalid layout"}
+              </Badge>
+              <Button
+                size="sm"
+                className="min-h-9"
+                variant={layout.valid ? "default" : "outline"}
+                onClick={() => void createClips()}
               >
-                <option value="accurate">Accurate (re-encode)</option>
-                <option value="fast-copy">Fast stream copy</option>
-              </select>
-            </label>
-            <Badge variant={layout.valid ? "marker" : "outline"}>
-              {layout.valid
-                ? `${layout.clips.length} clips · ready`
-                : longClips.length
-                  ? `${longClips.length} region${longClips.length === 1 ? "" : "s"} over 10s`
-                  : layout.issues[0]?.message ?? "Invalid layout"}
-            </Badge>
-            <Button
-              size="sm"
-              variant={layout.valid ? "default" : "outline"}
-              onClick={() => void createClips()}
-            >
-              <Scissors className="size-3.5" />
-              Create clips
-            </Button>
+                <Scissors className="size-3.5" />
+                Create clips
+              </Button>
+            </div>
           </div>
           {store.mode === "manual" && !layout.valid ? (
             <div className="border-border bg-destructive/10 text-destructive flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
@@ -496,13 +507,13 @@ export function SplitApp() {
       ) : null}
 
       {store.phase === "processing" && store.job ? (
-        <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="bg-card border-border w-full max-w-md rounded-xl border p-6 shadow-panel">
+        <div className="bg-foreground/20 fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="bg-popover border-border w-full max-w-md rounded-xl border p-6 shadow-panel">
             <p className="text-sm font-medium">{store.job.stage}</p>
             <p className="text-muted-foreground mt-1 text-sm">{store.job.message}</p>
             <Progress className="mt-4" value={jobPct} />
             <p className="text-muted-foreground mt-2 font-mono text-xs tabular-nums">
-              {store.job.current} / {store.job.total}
+              {jobTotal > 0 ? `${jobCurrent} / ${jobTotal}` : store.job.message}
             </p>
             <Button
               className="mt-5"
@@ -546,33 +557,44 @@ export function SplitApp() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Stay</AlertDialogCancel>
-            <AlertDialogAction onClick={() => store.reset()}>New file</AlertDialogAction>
+            <AlertDialogAction
+              onClick={() => {
+                if (store.job) void cancelJob(store.job.id);
+                store.reset();
+              }}
+            >
+              New file
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
       <AlertDialog open={help} onOpenChange={setHelp}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[min(92vw,480px)]">
           <AlertDialogHeader>
             <AlertDialogTitle>Shortcuts</AlertDialogTitle>
             <AlertDialogDescription>
               Keyboard controls for the timeline.
             </AlertDialogDescription>
-            <ul className="text-muted-foreground mt-3 space-y-1 font-mono text-xs leading-relaxed">
-              <li>Space — play / pause</li>
-              <li>L — loop selected clip</li>
-              <li>M — add split at playhead</li>
-              <li>Delete — remove selected split</li>
-              <li>Start / End — locked at 00:00.00 and EOF</li>
-              <li>[ / ] — previous / next clip</li>
-              <li>← → — nudge 10ms (Shift 100ms, Alt 1ms)</li>
-              <li>Drag left past 10s — later splits keep their lengths; extras spawn 10s back from End</li>
-              <li>Home / End — clip start / end</li>
-              <li>+ / − — zoom</li>
+            <ul className="mt-4 space-y-2 text-sm">
+              <Shortcut keys="Space" label="Play or pause" />
+              <Shortcut keys="L" label="Loop selected clip" />
+              <Shortcut keys="M" label="Add split at playhead" />
+              <Shortcut keys="Delete" label="Remove selected split" />
+              <Shortcut keys="[ ]" label="Previous or next clip" />
+              <Shortcut keys="← →" label="Nudge 10ms · Shift 100ms · Alt 1ms" />
+              <Shortcut keys="Home End" label="Clip start or end" />
+              <Shortcut keys="+ −" label="Zoom timeline" />
             </ul>
+            <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+              Start and End stay locked. Dragging a split left past 10s keeps later
+              clip lengths; extra splits spawn 10s back from End.
+            </p>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogAction>Close</AlertDialogAction>
+            <AlertDialogAction className="bg-secondary text-secondary-foreground hover:bg-accent">
+              Close
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -595,11 +617,34 @@ function ModeBtn({
       onClick={onClick}
       className={cn(
         "h-8 rounded-sm px-3 text-xs font-medium",
-        active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+        active ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
       )}
     >
       {children}
     </button>
+  );
+}
+
+function BrandMark() {
+  return (
+    <span className="bg-well relative flex size-7 items-center justify-center overflow-hidden rounded-md" aria-hidden>
+      <span className="bg-background absolute top-1.5 left-1 size-1 rounded-full" />
+      <span className="bg-background absolute bottom-1.5 left-1 size-1 rounded-full" />
+      <span className="bg-playhead absolute inset-y-1 w-0.5 rounded-full" />
+    </span>
+  );
+}
+
+function Shortcut({ keys, label }: { keys: string; label: string }) {
+  return (
+    <li className="flex items-center justify-between gap-3">
+      <span>{label}</span>
+      <span className="flex shrink-0 gap-1">
+        {keys.split(" ").map((key) => (
+          <kbd key={key}>{key}</kbd>
+        ))}
+      </span>
+    </li>
   );
 }
 
