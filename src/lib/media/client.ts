@@ -130,3 +130,17 @@ export async function startNamedJob(
 export function fileUrl(sessionId: string, filename: string): string {
   return `/api/files/${sessionId}/${encodeURIComponent(filename)}`;
 }
+
+export async function saveTranscript(
+  sessionId: string,
+  clipId: string,
+  text: string,
+): Promise<Transcript> {
+  const res = await fetch(`/api/media/${sessionId}/transcript`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clipId, text }),
+  });
+  const data = await parseJson<{ transcript: Transcript }>(res);
+  return data.transcript;
+}

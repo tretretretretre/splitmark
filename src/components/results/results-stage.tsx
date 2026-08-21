@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
   ImageIcon,
@@ -7,10 +7,11 @@ import {
   Subtitles,
   VolumeX,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { fileUrl } from "@/lib/media/client";
+import { fileUrl, saveTranscript } from "@/lib/media/client";
 import { formatDurationSeconds, formatTimecode } from "@/lib/splitter/time";
 import type { GeneratedClip, GeneratedImage, Transcript } from "@/lib/splitter/types";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ export function ResultsStage({
   onTranscribe,
   onZip,
   onDownloadOne,
+  onTranscriptSaved,
 }: {
   sessionId: string;
   clips: GeneratedClip[];
@@ -49,13 +51,13 @@ export function ResultsStage({
   onTranscribe: () => void;
   onZip: () => void;
   onDownloadOne: (filename: string) => void;
+  onTranscriptSaved: (transcript: Transcript) => void;
 }) {
   const selected = useMemo(
     () => clips.filter((c) => selectedIds.includes(c.id)),
     [clips, selectedIds],
   );
   const hasVideo = clips.some((c) => c.hasVideo);
-  const [openText, setOpenText] = useState<string | null>(null);
   const playing = clips.find((c) => c.id === playingId) ?? null;
 
   return (
@@ -177,20 +179,11 @@ export function ResultsStage({
                     {formatDurationSeconds(clip.durationMs)} · {formatBytes(clip.sizeBytes)}
                   </p>
                   {transcript ? (
-                    <button
-                      type="button"
-                      className="mt-2 line-clamp-2 text-left text-sm leading-relaxed"
-                      onClick={() =>
-                        setOpenText(openText === transcript.id ? null : transcript.id)
-                      }
-                    >
-                      {transcript.text}
-                    </button>
-                  ) : null}
-                  {openText === transcript?.id && transcript ? (
-                    <pre className="bg-muted mt-2 max-h-40 overflow-auto rounded-md p-2 text-xs leading-relaxed whitespace-pre-wrap">
-                      {transcript.text}
-                    </pre>
+                    <TranscriptEditor
+                      sessionId={sessionId}
+                      transcript={transcript}
+                      onSaved={onTranscriptSaved}
+                    />
                   ) : null}
                 </div>
                 <div className="flex shrink-0 flex-col gap-1">
@@ -216,6 +209,98 @@ export function ResultsStage({
           })}
         </ul>
       </ScrollArea>
+    </div>
+  );
+}
+
+function TranscriptEditor({
+  sessionId,
+  transcript,
+  onSaved,
+}: {
+  sessionId: string;
+  transcript: Transcript;
+  onSaved: (transcript: Transcript) => void;
+}) {
+  const [text, setText] = useState(transcript.text);
+  const [status, setStatus] = useState<"saved" | "editing" | "saving" | "error">("saved");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef(transcript.text);
+  const saveGen = useRef(0);
+
+  useEffect(() => {
+    setText(transcript.text);
+    pending.current = transcript.text;
+    setStatus("saved");
+  }, [transcript.id]);
+
+  useEffect(() => {
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+
+  function queueSave(next: string) {
+    pending.current = next;
+    setStatus("editing");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      void persist(next);
+    }, 450);
+  }
+
+  async function persist(next: string) {
+    if (next === transcript.text) {
+      setStatus("saved");
+      return;
+    }
+    const gen = (saveGen.current += 1);
+    setStatus("saving");
+    try {
+      const saved = await saveTranscript(sessionId, transcript.clipId, next);
+      if (gen !== saveGen.current) return;
+      pending.current = saved.text;
+      onSaved(saved);
+      setStatus("saved");
+    } catch (err) {
+      if (gen !== saveGen.current) return;
+      setStatus("error");
+      toast.error(err instanceof Error ? err.message : "Could not save transcript.");
+    }
+  }
+
+  return (
+    <div className="mt-2">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+          Transcript
+        </p>
+        <span className="text-muted-foreground font-mono text-[10px] tabular-nums">
+          {status === "saving"
+            ? "Saving…"
+            : status === "editing"
+              ? "Unsaved"
+              : status === "error"
+                ? "Save failed — edit to retry"
+                : "Saved"}
+        </span>
+      </div>
+      <textarea
+        value={text}
+        rows={Math.min(12, Math.max(4, text.split("\n").length + 1))}
+        onChange={(e) => {
+          const next = e.target.value;
+          setText(next);
+          queueSave(next);
+        }}
+        onBlur={() => {
+          if (timer.current) clearTimeout(timer.current);
+          void persist(pending.current);
+        }}
+        spellCheck
+        className="border-border bg-muted text-foreground placeholder:text-muted-foreground focus-visible:ring-ring min-h-24 w-full resize-y rounded-md border px-2.5 py-2 text-sm leading-relaxed outline-none focus-visible:ring-2"
+        aria-label={`Transcript for clip ${transcript.clipIndex + 1}`}
+      />
     </div>
   );
 }

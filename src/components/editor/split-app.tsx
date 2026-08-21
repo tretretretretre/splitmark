@@ -3,7 +3,9 @@ import { toast } from "sonner";
 import {
   ArrowLeft,
   HelpCircle,
+  Plus,
   Scissors,
+  Trash2,
   Undo2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,7 +42,9 @@ import {
 import {
   buildLayout,
   clipAtTime,
+  isLockedMarker,
   nudgeMarker,
+  unresolvedClips,
 } from "@/lib/splitter/split-engine";
 import { useEditorStore } from "@/stores/editor-store";
 import { cn } from "@/lib/utils";
@@ -64,6 +68,7 @@ export function SplitApp() {
 
   const selectedClip =
     layout.clips.find((c) => c.id === store.selectedClipId) ?? layout.clips[0] ?? null;
+  const longClips = unresolvedClips(layout);
 
   const importFile = useCallback(async (file: File) => {
     store.beginImport(file);
@@ -119,7 +124,19 @@ export function SplitApp() {
   async function createClips() {
     if (!store.sessionId || !store.asset) return;
     if (!layout.valid) {
-      toast.error(layout.issues[0]?.message ?? "Fix the timeline before chopping.");
+      const long = unresolvedClips(layout);
+      const issue = layout.issues.find(
+        (i) => i.code === "too-long" || i.code === "unresolved" || i.code === "too-short",
+      ) ?? layout.issues[0];
+      toast.error(
+        issue?.message ??
+          "Every region must be 2.00–10.00s before clips can be created.",
+      );
+      const clip = long[0] ?? (issue?.clipIndex != null ? layout.clips[issue.clipIndex] : null);
+      if (clip) {
+        store.selectClip(clip.id);
+        store.setPlayhead(Math.round((clip.startMs + clip.endMs) / 2));
+      }
       return;
     }
     try {
@@ -188,7 +205,7 @@ export function SplitApp() {
       } else if (e.key === "m" || e.key === "M") {
         store.addMarkerAt(store.playheadMs);
       } else if (e.key === "Delete" || e.key === "Backspace") {
-        if (store.selectedMarkerId) store.deleteMarker(store.selectedMarkerId);
+        store.deleteSelectedSplit();
       } else if (e.key === "[") {
         stepClip(-1);
       } else if (e.key === "]") {
@@ -317,9 +334,34 @@ export function SplitApp() {
                 ))}
               </div>
             ) : (
-              <Button size="sm" variant="ghost" onClick={() => setConfirmClear(true)}>
-                Clear markers
-              </Button>
+              <div className="flex flex-wrap items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => store.addMarkerAt(store.playheadMs)}
+                >
+                  <Plus className="size-3.5" />
+                  Add split
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={
+                    (!store.selectedMarkerId ||
+                      store.markers.some(
+                        (m) => m.id === store.selectedMarkerId && isLockedMarker(m),
+                      )) &&
+                    !store.selectedClipId
+                  }
+                  onClick={() => store.deleteSelectedSplit()}
+                >
+                  <Trash2 className="size-3.5" />
+                  Delete split
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmClear(true)}>
+                  Clear markers
+                </Button>
+              </div>
             )}
             <label className="text-muted-foreground ml-auto flex items-center gap-2 text-xs">
               Cut
@@ -337,13 +379,41 @@ export function SplitApp() {
             <Badge variant={layout.valid ? "marker" : "outline"}>
               {layout.valid
                 ? `${layout.clips.length} clips · ready`
-                : layout.issues[0]?.message ?? "Invalid layout"}
+                : longClips.length
+                  ? `${longClips.length} region${longClips.length === 1 ? "" : "s"} over 10s`
+                  : layout.issues[0]?.message ?? "Invalid layout"}
             </Badge>
-            <Button size="sm" disabled={!layout.valid} onClick={() => void createClips()}>
+            <Button
+              size="sm"
+              variant={layout.valid ? "default" : "outline"}
+              onClick={() => void createClips()}
+            >
               <Scissors className="size-3.5" />
               Create clips
             </Button>
           </div>
+          {store.mode === "manual" && !layout.valid ? (
+            <div className="border-border bg-destructive/10 text-destructive flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
+              <p className="min-w-0 flex-1">
+                {longClips.length > 0
+                  ? `Highlighted regions are longer than 10s. Add a split in each one (double-click, press M, or Add split). Clips cannot be created until every region is 2.00–10.00s.`
+                  : layout.issues[0]?.message ?? "Fix the timeline before creating clips."}
+              </p>
+              {longClips.length > 0 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const clip = longClips[0]!;
+                    store.selectClip(clip.id);
+                    store.setPlayhead(Math.round((clip.startMs + clip.endMs) / 2));
+                  }}
+                >
+                  Jump to region
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           <PlayerStage
             asset={store.asset}
             localUrl={store.localUrl}
@@ -371,6 +441,7 @@ export function SplitApp() {
             durationMs={store.asset.metadata.durationMs}
             playheadMs={store.playheadMs}
             clips={layout.clips}
+            unresolvedIndexes={new Set(longClips.map((c) => c.index))}
             markers={store.markers}
             selectedClipId={selectedClip?.id ?? null}
             selectedMarkerId={store.selectedMarkerId}
@@ -420,6 +491,7 @@ export function SplitApp() {
           onDownloadOne={(name) =>
             downloadUrl(fileUrl(store.sessionId!, name), name)
           }
+          onTranscriptSaved={store.patchTranscript}
         />
       ) : null}
 
@@ -489,14 +561,14 @@ export function SplitApp() {
             <ul className="text-muted-foreground mt-3 space-y-1 font-mono text-xs leading-relaxed">
               <li>Space — play / pause</li>
               <li>L — loop selected clip</li>
-              <li>M — marker at playhead</li>
+              <li>M — add split at playhead</li>
+              <li>Delete — remove selected split</li>
               <li>Start / End — locked at 00:00.00 and EOF</li>
               <li>[ / ] — previous / next clip</li>
               <li>← → — nudge 10ms (Shift 100ms, Alt 1ms)</li>
               <li>Drag left past 10s — later splits keep their lengths; extras spawn 10s back from End</li>
               <li>Home / End — clip start / end</li>
               <li>+ / − — zoom</li>
-              <li>Delete — remove selected marker (Start/End stay)</li>
             </ul>
           </AlertDialogHeader>
           <AlertDialogFooter>

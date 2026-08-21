@@ -19,6 +19,7 @@ import {
   tryAddMarker,
   tryDeleteMarker,
   tryMoveMarker,
+  unresolvedClips,
 } from "@/lib/splitter/split-engine";
 
 export type Phase = "idle" | "uploading" | "editing" | "processing" | "results";
@@ -95,6 +96,7 @@ interface EditorStore {
   addMarkerAt: (ms: number) => boolean;
   moveMarker: (id: string, ms: number) => boolean;
   deleteMarker: (id: string) => boolean;
+  deleteSelectedSplit: () => boolean;
   clearMarkers: () => void;
   setMarkerHint: (hint: string | null) => void;
   setJob: (job: ProcessingJob | null) => void;
@@ -103,6 +105,7 @@ interface EditorStore {
     images: GeneratedImage[];
     transcripts: Transcript[];
   }) => void;
+  patchTranscript: (transcript: Transcript) => void;
   toggleResult: (id: string) => void;
   selectAllResults: () => void;
   clearResultSelection: () => void;
@@ -249,11 +252,22 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       markers: result.markers,
     });
     const clip = clipAtTime(layout.clips, ms);
+    const added = result.markers.find(
+      (m) => !current.markers.some((old) => old.id === m.id),
+    );
+    const unresolved = unresolvedClips(layout);
+    const hint =
+      unresolved.length > 0
+        ? unresolved.length === 1
+          ? `Clip ${unresolved[0]!.index + 1} is ${(unresolved[0]!.durationMs / 1000).toFixed(2)}s — add a split in the highlighted region.`
+          : `${unresolved.length} regions are longer than 10s — add splits in the highlighted sections.`
+        : null;
     set({
       markers: result.markers,
-      markerHint: null,
+      markerHint: hint,
       mode: "manual",
       selectedClipId: clip?.id ?? current.selectedClipId,
+      selectedMarkerId: added?.id ?? current.selectedMarkerId,
     });
     return true;
   },
@@ -302,13 +316,42 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       autoDurationMs,
       markers: result.markers,
     });
+    const unresolved = unresolvedClips(layout);
+    const hint =
+      unresolved.length > 0
+        ? `${unresolved.length} region${unresolved.length === 1 ? "" : "s"} longer than 10s — add a split in each highlighted section.`
+        : null;
     set({
       markers: result.markers,
       selectedMarkerId: null,
-      markerHint: null,
+      markerHint: hint,
       selectedClipId: clipAtTime(layout.clips, playheadMs)?.id ?? layout.clips[0]?.id ?? null,
     });
     return true;
+  },
+  deleteSelectedSplit: () => {
+    const { selectedMarkerId, selectedClipId, markers, asset, autoDurationMs } = get();
+    if (selectedMarkerId) return get().deleteMarker(selectedMarkerId);
+    if (!asset) return false;
+    const layout = buildLayout({
+      durationMs: asset.metadata.durationMs,
+      mode: "manual",
+      autoDurationMs,
+      markers,
+    });
+    const clip = layout.clips.find((c) => c.id === selectedClipId);
+    if (!clip) {
+      set({ markerHint: "Select a split marker to delete." });
+      return false;
+    }
+    const end = markers.find((m) => m.timeMs === clip.endMs && !isLockedMarker(m));
+    const start = markers.find((m) => m.timeMs === clip.startMs && !isLockedMarker(m));
+    const target = end ?? start;
+    if (!target) {
+      set({ markerHint: "This region has no removable split. Add one first." });
+      return false;
+    }
+    return get().deleteMarker(target.id);
   },
   clearMarkers: () => {
     const duration = get().asset?.metadata.durationMs ?? 0;
@@ -316,7 +359,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       markers: duration > 0 ? ensureTerminalMarkers([], duration) : [],
       selectedMarkerId: null,
       mode: "manual",
-      markerHint: "Place markers so every clip is 2.00–10.00 seconds. Start and end stay locked.",
+      markerHint: "Add splits until every highlighted region is 10.00s or less. Start and end stay locked.",
     });
   },
   setMarkerHint: (markerHint) => set({ markerHint }),
@@ -327,6 +370,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       images,
       transcripts,
       selectedResultIds: clips.map((c) => c.id),
+    }),
+  patchTranscript: (transcript) =>
+    set({
+      transcripts: get().transcripts.map((t) =>
+        t.clipId === transcript.clipId ? transcript : t,
+      ),
     }),
   toggleResult: (id) => {
     const current = get().selectedResultIds;

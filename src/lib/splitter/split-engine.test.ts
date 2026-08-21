@@ -158,7 +158,24 @@ describe("manual 2s minimum and 10s maximum", () => {
     assert.ok(layout.issues.some((i) => i.code === "unresolved" || i.code === "too-long"));
   });
 
-  it("rejects placing a marker that would make a 10.01s neighbor", () => {
+  it("allows placing a marker that leaves a neighbor longer than 10s", () => {
+    const result = tryAddMarker(10_000, [], 50_000);
+    assert.equal(result.ok, true);
+    assert.deepEqual(
+      result.markers.map((m) => m.timeMs),
+      [10_000],
+    );
+    const layout = buildLayout({
+      durationMs: 50_000,
+      mode: "manual",
+      autoDurationMs: 5_000,
+      markers: result.markers,
+    });
+    assert.equal(layout.valid, false);
+    assert.ok(layout.issues.some((i) => i.code === "too-long" || i.code === "unresolved"));
+  });
+
+  it("still rejects a marker closer than 2s to a neighbor", () => {
     const result = tryAddMarker(10_001, [], 12_000);
     assert.equal(result.ok, false);
   });
@@ -326,11 +343,24 @@ describe("moving and deleting markers", () => {
     assert.equal(markers.filter(isLockedMarker).length, 2);
   });
 
-  it("spawns extras backward from the end in 10s steps", () => {
-    assert.deepEqual(extrasFromEndMarker(7_000, 50_000), [10_000, 20_000, 30_000, 40_000]);
-    assert.deepEqual(extrasFromEndMarker(37_000, 50_000), [40_000]);
-    assert.deepEqual(extrasFromEndMarker(12_000, 30_000), [20_000]);
-    assert.deepEqual(extrasFromEndMarker(40_000, 50_000), []);
+  it("can insert successive markers until a long file is fully resolved", () => {
+    let markers = ensureTerminalMarkers([], 28_000);
+    for (const t of [7_000, 14_000, 21_000]) {
+      const added = tryAddMarker(t, markers, 28_000);
+      assert.equal(added.ok, true, `should add marker at ${t}`);
+      markers = added.markers;
+    }
+    const layout = buildLayout({
+      durationMs: 28_000,
+      mode: "manual",
+      autoDurationMs: 5_000,
+      markers,
+    });
+    assert.equal(layout.valid, true);
+    assert.deepEqual(
+      layout.clips.map((c) => c.durationMs),
+      [7_000, 7_000, 7_000, 7_000],
+    );
   });
 
   it("deletes a marker when the merged clip stays in range", () => {
@@ -342,11 +372,19 @@ describe("moving and deleting markers", () => {
     assert.equal(result.markers[0]!.id, b.id);
   });
 
-  it("refuses to delete a marker if the merge would exceed 10s", () => {
+  it("allows deleting a marker even if the merged clip exceeds 10s", () => {
     const a = makeMarker(8_000);
     const result = tryDeleteMarker(a.id, [a], 16_000);
-    assert.equal(result.ok, false);
-    assert.equal(result.markers.length, 1);
+    assert.equal(result.ok, true);
+    assert.equal(result.markers.length, 0);
+    const layout = buildLayout({
+      durationMs: 16_000,
+      mode: "manual",
+      autoDurationMs: 5_000,
+      markers: result.markers,
+    });
+    assert.equal(layout.valid, false);
+    assert.ok(layout.issues.some((i) => i.code === "too-long" || i.code === "unresolved"));
   });
 });
 

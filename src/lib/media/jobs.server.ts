@@ -439,6 +439,37 @@ async function runTranscribe(job: ProcessingJob, clipIds: string[]) {
   }
 }
 
+export async function saveEditedTranscript(
+  sessionId: string,
+  clipId: string,
+  text: string,
+): Promise<Transcript> {
+  const trimmed = text.replace(/\r\n/g, "\n");
+  if (trimmed.length > 200_000) {
+    throw new Error("Transcript is too long.");
+  }
+  const session = await loadSession(sessionId);
+  if (!session) throw new Error("Media session not found.");
+  const existing = session.transcripts.find((t) => t.clipId === clipId);
+  if (!existing) throw new Error("No transcript found for this clip.");
+  const filename = existing.filename ?? numberedFilename(existing.clipIndex, "clip", "txt");
+  const jsonName = filename.replace(/\.txt$/i, ".json");
+  const updated: Transcript = {
+    ...existing,
+    text: trimmed,
+    filename,
+  };
+  await writeFile(path.join(clipDir(session.id), filename), trimmed, "utf8");
+  await writeFile(
+    path.join(clipDir(session.id), jsonName),
+    JSON.stringify(updated, null, 2),
+    "utf8",
+  );
+  session.transcripts = session.transcripts.map((t) => (t.clipId === clipId ? updated : t));
+  await saveSession(session);
+  return updated;
+}
+
 export function startZipJob(args: {
   sessionId: string;
   filenames: string[];

@@ -16,6 +16,7 @@ import {
   startMuteJob,
   startTranscribeJob,
   startZipJob,
+  saveEditedTranscript,
   thumbnailAt,
 } from "./jobs.server";
 import {
@@ -186,6 +187,15 @@ export async function handleMediaApi(
       const body = await readJson<{ sessionId: string; clipIds: string[] }>(request);
       const job = startTranscribeJob(body);
       return json({ ok: true, job });
+    }
+
+    if (parts[0] === "media" && parts[2] === "transcript" && method === "PATCH") {
+      const body = await readJson<{ clipId?: string; text?: string }>(request);
+      if (!body.clipId || typeof body.text !== "string") {
+        return errorResponse("clipId and text are required.");
+      }
+      const transcript = await saveEditedTranscript(parts[1] ?? "", body.clipId, body.text);
+      return json({ ok: true, transcript });
     }
 
     if (parts[0] === "jobs" && parts[1] === "zip" && method === "POST") {

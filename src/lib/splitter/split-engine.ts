@@ -282,7 +282,7 @@ export function analyzeClips(
     if (!options.allowLong && clip.durationMs > MAX_CLIP_MS) {
       issues.push({
         code: isFinal ? "unresolved" : "too-long",
-        message: `Clip ${clip.index + 1} is longer than 10.00s.`,
+        message: `Clip ${clip.index + 1} is ${(clip.durationMs / 1000).toFixed(2)}s — add a split in this highlighted region (max 10.00s).`,
         clipIndex: i,
         startMs: clip.startMs,
         endMs: clip.endMs,
@@ -358,7 +358,7 @@ export function describeInvalidPlacement(
   return "Invalid marker placement.";
 }
 
-export function isValidMarkerTime(
+export function canInsertMarker(
   timeMs: TimeMs,
   markers: SplitMarker[],
   durationMs: TimeMs,
@@ -376,10 +376,41 @@ export function isValidMarkerTime(
   const { prev, next } = neighborWindow(others, duration, time);
   const left = time - prev;
   const right = next - time;
-  if (left < MIN_CLIP_MS || right < MIN_CLIP_MS || left > MAX_CLIP_MS || right > MAX_CLIP_MS) {
+  if (left < MIN_CLIP_MS || right < MIN_CLIP_MS) {
     return { ok: false, reason: describeInvalidPlacement(time, prev, next) };
   }
   return { ok: true };
+}
+
+export function isValidMarkerTime(
+  timeMs: TimeMs,
+  markers: SplitMarker[],
+  durationMs: TimeMs,
+  ignoreId?: string,
+): { ok: true } | { ok: false; reason: string } {
+  const inserted = canInsertMarker(timeMs, markers, durationMs, ignoreId);
+  if (!inserted.ok) return inserted;
+  const duration = assertTimeMs(durationMs, "duration");
+  const time = assertTimeMs(timeMs, "marker");
+  const others = ignoreId ? markers.filter((m) => m.id !== ignoreId) : markers;
+  const { prev, next } = neighborWindow(others, duration, time);
+  const left = time - prev;
+  const right = next - time;
+  if (left > MAX_CLIP_MS || right > MAX_CLIP_MS) {
+    return { ok: false, reason: describeInvalidPlacement(time, prev, next) };
+  }
+  return { ok: true };
+}
+
+export function unresolvedClips(layout: LayoutAnalysis): ClipDefinition[] {
+  return layout.clips.filter((clip) =>
+    layout.issues.some(
+      (issue) =>
+        (issue.code === "too-long" || issue.code === "unresolved") &&
+        (issue.clipIndex === clip.index ||
+          (issue.startMs === clip.startMs && issue.endMs === clip.endMs)),
+    ),
+  );
 }
 
 export function extrasFromEndMarker(lastTime: TimeMs, durationMs: TimeMs): TimeMs[] {
@@ -426,7 +457,7 @@ export function tryAddMarker(
   markers: SplitMarker[],
   durationMs: TimeMs,
 ): MarkerPlacementResult {
-  const check = isValidMarkerTime(timeMs, markers, durationMs);
+  const check = canInsertMarker(timeMs, markers, durationMs);
   if (!check.ok) return { ok: false, reason: check.reason, markers };
   const next = sortMarkers([...interiorMarkers(markers), makeMarker(timeMs)]);
   return {
@@ -572,19 +603,8 @@ export function tryDeleteMarker(
       markers,
     };
   }
+  assertTimeMs(durationMs, "duration");
   const remaining = markers.filter((m) => m.id !== markerId);
-  const layout = analyzeClips(clipsFromMarkers(durationMs, remaining), durationMs, {
-    allowShortFinal: false,
-    allowLong: false,
-  });
-  if (!layout.valid) {
-    const merged = layout.issues.find((i) => i.code === "too-long" || i.code === "unresolved");
-    return {
-      ok: false,
-      reason: merged?.message ?? "Deleting this marker would create an invalid clip.",
-      markers,
-    };
-  }
   return { ok: true, markers: remaining };
 }
 

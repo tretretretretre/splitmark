@@ -84,7 +84,7 @@ function serveGrokPwa(middlewares) {
  * content-encoded: under `vite preview` the compression middleware can hand
  * this wrapper gzipped bytes, which must pass through untouched.
  */
-function wrapHtmlResponses(middlewares, cwd) {
+function wrapHtmlResponses(middlewares) {
   middlewares.use((req, res, next) => {
     const rawUrl = req.url ?? "";
     const pathOnly = rawUrl.split("?", 1)[0] ?? "";
@@ -104,7 +104,6 @@ function wrapHtmlResponses(middlewares, cwd) {
     const host = requestHost(req);
     const injector = createHeadInjector({
       host,
-      cwd,
     });
     let mode = null; // null = undecided, "inject" | "passthrough"
 
@@ -152,30 +151,25 @@ function wrapHtmlResponses(middlewares, cwd) {
 }
 
 export function grokPwaPlugin() {
-  let root = process.cwd();
   return {
     name: "app-builder:grok-pwa",
-    configResolved(config) {
-      root = config.root;
-    },
     resolveId(id) {
       if (id === GROK_OG_IDENTITY_ID) return `\0${GROK_OG_IDENTITY_ID}`;
     },
     load(id) {
       if (id !== `\0${GROK_OG_IDENTITY_ID}`) return;
-      return `export const grokOgIdentity = ${JSON.stringify(snapshotOgIdentity(root))};`;
+      return `export const grokOgIdentity = ${JSON.stringify(snapshotOgIdentity())};`;
     },
     transformIndexHtml(html) {
       return injectGrokPwaHead(html, {
         host: process.env.VITE_PUBLIC_HOSTNAME ?? "",
-        cwd: root,
       });
     },
     configureServer(server) {
       // Registered directly (not in a returned post-hook) so both run BEFORE
       // TanStack Start's SSR middleware, like the auth-popup plugin.
       serveGrokPwa(server.middlewares);
-      wrapHtmlResponses(server.middlewares, root);
+      wrapHtmlResponses(server.middlewares);
     },
     configurePreviewServer(server) {
       serveGrokPwa(server.middlewares);
@@ -183,7 +177,7 @@ export function grokPwaPlugin() {
       // the post-hooks, and the injector must wrap AFTER compression so it
       // sees plaintext HTML (compression then compresses the injected output).
       return () => {
-        wrapHtmlResponses(server.middlewares, root);
+        wrapHtmlResponses(server.middlewares);
       };
     },
   };

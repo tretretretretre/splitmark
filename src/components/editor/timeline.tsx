@@ -17,6 +17,7 @@ interface TimelineProps {
   durationMs: TimeMs;
   playheadMs: TimeMs;
   clips: ClipDefinition[];
+  unresolvedIndexes?: Set<number>;
   markers: SplitMarker[];
   selectedClipId: string | null;
   selectedMarkerId: string | null;
@@ -118,6 +119,7 @@ export function EditorTimeline(props: TimelineProps) {
     const styles = getComputedStyle(document.documentElement);
     const bg = styles.getPropertyValue("--color-card").trim() || "#12141a";
     const marker = styles.getPropertyValue("--color-marker").trim() || "#5ec2c0";
+    const warn = styles.getPropertyValue("--color-destructive").trim() || "#c45c5c";
     const clipA = styles.getPropertyValue("--color-clip-a").trim() || "#182029";
     const clipB = styles.getPropertyValue("--color-clip-b").trim() || "#1c2732";
     const selected = styles.getPropertyValue("--color-clip-selected").trim() || "#2a4450";
@@ -130,8 +132,27 @@ export function EditorTimeline(props: TimelineProps) {
       if (clip.endMs < startMs || clip.startMs > endMs) continue;
       const x = TRACK_PAD + (clip.startMs / 1000) * props.zoom - scroll;
       const w = Math.max(1, (clip.durationMs / 1000) * props.zoom);
-      ctx.fillStyle = clip.index === selectedClipIndex ? selected : clip.index % 2 ? clipB : clipA;
-      ctx.fillRect(x, 0, w, TRACK_H);
+      ctx.fillStyle =
+        props.unresolvedIndexes?.has(clip.index)
+          ? warn
+          : clip.index === selectedClipIndex
+            ? selected
+            : clip.index % 2
+              ? clipB
+              : clipA;
+      if (props.unresolvedIndexes?.has(clip.index)) {
+        ctx.globalAlpha = 0.35;
+        ctx.fillRect(x, 0, w, TRACK_H);
+        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.strokeStyle = warn;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(x + 1, 1, Math.max(0, w - 2), TRACK_H - 2);
+        ctx.restore();
+      } else {
+        ctx.fillRect(x, 0, w, TRACK_H);
+      }
     }
 
     if (props.kind === "video" && props.localUrl) {
@@ -173,7 +194,7 @@ export function EditorTimeline(props: TimelineProps) {
       }
       ctx.globalAlpha = 1;
     }
-  }, [liveClips, selectedClipIndex, props.peaks, props.zoom, scroll, viewW, props.durationMs, props.kind, props.localUrl]);
+  }, [liveClips, selectedClipIndex, props.peaks, props.zoom, scroll, viewW, props.durationMs, props.kind, props.localUrl, props.unresolvedIndexes]);
 
   const ticks = useMemo(() => {
     const step = niceStep(props.zoom);
@@ -222,7 +243,7 @@ export function EditorTimeline(props: TimelineProps) {
           {props.hint ??
             (props.mode === "auto"
               ? "Automatic boundaries. Start and End stay locked. Switch to Manual to drag splits."
-              : "Double-click to add a split. Drag splits to resize — extras spawn 10s back from End if the tail exceeds 10s.")}
+              : "Double-click or press M to add a split. Highlighted regions are over 10s — keep adding until they are 10s or less.")}
         </p>
         <div className="flex items-center gap-1">
           <Button size="icon-sm" variant="ghost" aria-label="Zoom out" onClick={() => props.onZoom(props.zoom / 1.25)}>
@@ -273,6 +294,7 @@ export function EditorTimeline(props: TimelineProps) {
               const left = TRACK_PAD + (clip.startMs / 1000) * props.zoom;
               const w = Math.max(4, (clip.durationMs / 1000) * props.zoom - 1);
               const selected = clip.index === selectedClipIndex;
+              const unresolved = props.unresolvedIndexes?.has(clip.index) ?? false;
               return (
                 <button
                   key={clip.id}
@@ -280,17 +302,34 @@ export function EditorTimeline(props: TimelineProps) {
                   onClick={(e) => {
                     e.stopPropagation();
                     props.onSelectClip(clip.id);
-                    props.onSeek(clip.startMs);
+                    props.onSeek(
+                      unresolved
+                        ? Math.round((clip.startMs + clip.endMs) / 2)
+                        : clip.startMs,
+                    );
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    props.onAddMarker(Math.round((clip.startMs + clip.endMs) / 2));
                   }}
                   className={cn(
                     "absolute top-1 h-6 overflow-hidden rounded-sm px-2 text-left text-[11px] font-medium",
-                    selected ? "bg-clip-selected text-foreground" : clip.index % 2 ? "bg-clip-b" : "bg-clip-a",
+                    unresolved
+                      ? "bg-destructive/80 text-destructive-foreground"
+                      : selected
+                        ? "bg-clip-selected text-foreground"
+                        : clip.index % 2
+                          ? "bg-clip-b"
+                          : "bg-clip-a",
                   )}
                   style={{ left, width: w }}
                 >
                   <span className="block truncate">
-                    {clip.index + 1}
-                    {w > 70 ? ` · ${formatDurationSeconds(clip.durationMs)}` : ""}
+                    {unresolved
+                      ? w > 90
+                        ? `Add split · ${formatDurationSeconds(clip.durationMs)}`
+                        : "Add split"
+                      : `${clip.index + 1}${w > 70 ? ` · ${formatDurationSeconds(clip.durationMs)}` : ""}`}
                   </span>
                 </button>
               );
@@ -325,7 +364,7 @@ export function EditorTimeline(props: TimelineProps) {
                     : `Marker ${formatTimecode(ms)}`
                 }
                 className={cn(
-                  "absolute top-6 z-20 flex h-[calc(100%-24px)] w-4 -translate-x-1/2 flex-col items-center",
+                  "absolute top-6 z-20 flex h-[calc(100%-24px)] w-6 -translate-x-1/2 flex-col items-center",
                   locked ? "cursor-default" : "cursor-ew-resize",
                 )}
                 style={{ left: TRACK_PAD + (ms / 1000) * props.zoom }}
