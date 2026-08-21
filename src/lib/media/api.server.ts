@@ -237,11 +237,13 @@ export async function handleMediaApi(
         const s = await stat(filePath);
         const data = await readFile(filePath);
         const mime = guessDownloadMime(filename);
+        const url = new URL(request.url);
+        const asDownload = url.searchParams.get("download") === "1";
         return new Response(Uint8Array.from(data), {
           headers: {
             "Content-Type": mime,
             "Content-Length": String(s.size),
-            "Content-Disposition": `inline; filename="${filename}"`,
+            "Content-Disposition": `${asDownload ? "attachment" : "inline"}; filename="${filename}"`,
           },
         });
       } catch {

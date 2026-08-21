@@ -3,10 +3,8 @@ import { toast } from "sonner";
 import {
   ArrowLeft,
   HelpCircle,
-  Plus,
   Scissors,
-  Trash2,
-  Undo2,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -54,6 +52,7 @@ export function SplitApp() {
   const [help, setHelp] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const layout = useMemo(
     () =>
@@ -124,6 +123,17 @@ export function SplitApp() {
     await tick();
   }, [store]);
 
+  function addSplitAtPlayhead() {
+    store.setPlaying(false);
+    const ok = store.addMarkerAt(store.playheadMs);
+    if (!ok) {
+      toast.error(
+        useEditorStore.getState().markerHint ??
+          "Could not add a split here. Move off Start, End, or an existing cut.",
+      );
+    }
+  }
+
   async function createClips() {
     if (!store.sessionId || !store.asset) return;
     if (!layout.valid) {
@@ -133,7 +143,7 @@ export function SplitApp() {
       ) ?? layout.issues[0];
       toast.error(
         issue?.message ??
-          "Every region must be 2.00–10.00s before clips can be created.",
+          "Fix the timeline before creating clips.",
       );
       const clip = long[0] ?? (issue?.clipIndex != null ? layout.clips[issue.clipIndex] : null);
       if (clip) {
@@ -182,7 +192,15 @@ export function SplitApp() {
       await watchJob(job.id, (done) => {
         store.setPhase("results");
         if (kind === "zip" && done?.resultIds?.[0] && store.sessionId) {
-          downloadUrl(fileUrl(store.sessionId, done.resultIds[0]), done.resultIds[0]);
+          downloadUrl(
+            fileUrl(store.sessionId, done.resultIds[0]),
+            done.resultIds[0],
+            "Saved to your Downloads folder.",
+          );
+        } else if (kind === "frames") {
+          toast.success(
+            "Start frames are on the clip cards. Use ZIP selected to save them to your Downloads folder.",
+          );
         } else {
           toast.success(done?.message || "Done.");
         }
@@ -206,7 +224,7 @@ export function SplitApp() {
         store.setLooping(!store.looping);
         if (selectedClip) store.setPlayhead(selectedClip.startMs);
       } else if (e.key === "m" || e.key === "M") {
-        store.addMarkerAt(store.playheadMs);
+        addSplitAtPlayhead();
       } else if (e.key === "Delete" || e.key === "Backspace") {
         store.deleteSelectedSplit();
       } else if (e.key === "[") {
@@ -284,8 +302,8 @@ export function SplitApp() {
         <div className="ml-auto flex items-center gap-2">
           {store.phase === "editing" || store.phase === "results" ? (
             <Button size="sm" variant="ghost" onClick={() => setConfirmReset(true)}>
-              <Undo2 className="size-3.5" />
-              New file
+              <X className="size-3.5" />
+              Remove file
             </Button>
           ) : null}
           {store.phase === "results" ? (
@@ -341,56 +359,16 @@ export function SplitApp() {
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => store.addMarkerAt(store.playheadMs)}
-                  >
-                    <Plus className="size-3.5" />
-                    Add split
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={
-                      (!store.selectedMarkerId ||
-                        store.markers.some(
-                          (m) => m.id === store.selectedMarkerId && isLockedMarker(m),
-                        )) &&
-                      !store.selectedClipId
-                    }
-                    onClick={() => store.deleteSelectedSplit()}
-                  >
-                    <Trash2 className="size-3.5" />
-                    Delete split
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmClear(true)}>
-                    Clear markers
-                  </Button>
-                </div>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmClear(true)}>
+                  Clear markers
+                </Button>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-              <label className="text-muted-foreground flex items-center gap-2 text-xs">
-                Cut
-                <select
-                  className="bg-secondary border-border text-foreground h-9 rounded-md border px-2"
-                  value={store.cutMode}
-                  onChange={(e) =>
-                    store.setCutMode(e.target.value as "accurate" | "fast-copy")
-                  }
-                >
-                  <option value="accurate">Accurate (re-encode)</option>
-                  <option value="fast-copy">Fast stream copy</option>
-                </select>
-              </label>
               <Badge variant={layout.valid ? "marker" : "outline"}>
                 {layout.valid
-                  ? `${layout.clips.length} clips · ready`
-                  : longClips.length
-                    ? `${longClips.length} region${longClips.length === 1 ? "" : "s"} over 10s`
-                    : layout.issues[0]?.message ?? "Invalid layout"}
+                  ? `${layout.clips.length} clip${layout.clips.length === 1 ? "" : "s"} · ready`
+                  : layout.issues[0]?.message ?? "Invalid layout"}
               </Badge>
               <Button
                 size="sm"
@@ -403,26 +381,11 @@ export function SplitApp() {
               </Button>
             </div>
           </div>
-          {store.mode === "manual" && !layout.valid ? (
+          {!layout.valid ? (
             <div className="border-border bg-destructive/10 text-destructive flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
               <p className="min-w-0 flex-1">
-                {longClips.length > 0
-                  ? `Highlighted regions are longer than 10s. Add a split in each one (double-click, press M, or Add split). Clips cannot be created until every region is 2.00–10.00s.`
-                  : layout.issues[0]?.message ?? "Fix the timeline before creating clips."}
+                {layout.issues[0]?.message ?? "Fix the timeline before creating clips."}
               </p>
-              {longClips.length > 0 ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    const clip = longClips[0]!;
-                    store.selectClip(clip.id);
-                    store.setPlayhead(Math.round((clip.startMs + clip.endMs) / 2));
-                  }}
-                >
-                  Jump to region
-                </Button>
-              ) : null}
             </div>
           ) : null}
           <PlayerStage
@@ -464,6 +427,7 @@ export function SplitApp() {
             mode={store.mode}
             hint={store.markerHint}
             onSeek={(ms) => {
+              store.setPlaying(false);
               store.setPlayhead(ms);
               const clip = clipAtTime(layout.clips, ms);
               if (clip) store.selectClip(clip.id);
@@ -474,8 +438,34 @@ export function SplitApp() {
               if (clip) store.setPlayhead(clip.startMs);
             }}
             onSelectMarker={(id) => store.selectMarker(id)}
-            onAddMarker={(ms) => store.addMarkerAt(ms)}
-            onMoveMarker={(id, ms) => store.moveMarker(id, ms)}
+            onAddSplitAtPlayhead={addSplitAtPlayhead}
+            canDeleteSplit={
+              Boolean(
+                (store.selectedMarkerId &&
+                  !store.markers.some(
+                    (m) => m.id === store.selectedMarkerId && isLockedMarker(m),
+                  )) ||
+                  store.selectedClipId,
+              )
+            }
+            onRequestDeleteSplit={() => setConfirmDelete(true)}
+            onAddMarker={(ms) => {
+              store.setPlaying(false);
+              store.setPlayhead(ms);
+              const ok = store.addMarkerAt(ms);
+              if (!ok) {
+                toast.error(
+                  useEditorStore.getState().markerHint ??
+                    "Could not add a split here. Move off Start, End, or an existing cut.",
+                );
+              }
+              return ok;
+            }}
+            onMoveMarker={(id, ms) => {
+              store.setPlaying(false);
+              store.setPlayhead(ms);
+              return store.moveMarker(id, ms);
+            }}
             onDeleteMarker={(id) => store.deleteMarker(id)}
             onZoom={(z) => store.setZoom(z)}
           />
@@ -500,7 +490,7 @@ export function SplitApp() {
           onTranscribe={() => void runBulk("transcribe")}
           onZip={() => void runBulk("zip")}
           onDownloadOne={(name) =>
-            downloadUrl(fileUrl(store.sessionId!, name), name)
+            downloadUrl(fileUrl(store.sessionId!, name), name, `Saved ${name} to your Downloads folder.`)
           }
           onTranscriptSaved={store.patchTranscript}
         />
@@ -528,13 +518,40 @@ export function SplitApp() {
         </div>
       ) : null}
 
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this split?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The two clips on either side will join into one region. Your original file is not
+              changed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep split</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const ok = store.deleteSelectedSplit();
+                if (!ok) {
+                  toast.error(
+                    useEditorStore.getState().markerHint ?? "Select a teal split marker first.",
+                  );
+                }
+              }}
+            >
+              Delete split
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Clear all markers?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes every split boundary. Start and end markers stay in place. The source
-              file is not affected.
+              This removes every split boundary. Start and end stay in place. Your original file
+              is not changed.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -549,21 +566,21 @@ export function SplitApp() {
       <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Start over with a new file?</AlertDialogTitle>
+            <AlertDialogTitle>Remove this file from the bench?</AlertDialogTitle>
             <AlertDialogDescription>
-              Generated clips from this session stay on the server until they expire. The
-              original media is never overwritten.
+              This only leaves the editor. The original file on your computer is not deleted.
+              Generated clips are not saved unless you already downloaded them.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Stay</AlertDialogCancel>
+            <AlertDialogCancel>Keep working</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 if (store.job) void cancelJob(store.job.id);
                 store.reset();
               }}
             >
-              New file
+              Remove file
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -581,14 +598,17 @@ export function SplitApp() {
               <Shortcut keys="L" label="Loop selected clip" />
               <Shortcut keys="M" label="Add split at playhead" />
               <Shortcut keys="Delete" label="Remove selected split" />
+              <li className="text-muted-foreground pt-1 text-xs">
+                Click the ruler to move playhead. Click the waveform to add a cut. Right-click a
+                teal marker to delete it.
+              </li>
               <Shortcut keys="[ ]" label="Previous or next clip" />
               <Shortcut keys="← →" label="Nudge 10ms · Shift 100ms · Alt 1ms" />
               <Shortcut keys="Home End" label="Clip start or end" />
               <Shortcut keys="+ −" label="Zoom timeline" />
             </ul>
             <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-              Start and End stay locked. Dragging a split left past 10s keeps later
-              clip lengths; extra splits spawn 10s back from End.
+              Start and End stay locked. Cuts can be any length.
             </p>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -669,13 +689,15 @@ function collectFilenames(
   return [...names];
 }
 
-function downloadUrl(url: string, name: string) {
+function downloadUrl(url: string, name: string, message?: string) {
   const a = document.createElement("a");
-  a.href = url;
+  const joiner = url.includes("?") ? "&" : "?";
+  a.href = `${url}${joiner}download=1`;
   a.download = name;
   a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
+  toast.success(message ?? `Saved ${name} to your Downloads folder.`);
 }
 

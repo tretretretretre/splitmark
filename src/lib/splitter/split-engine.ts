@@ -181,6 +181,7 @@ export function analyzeClips(
   durationMs: TimeMs,
   options: { allowShortFinal: boolean; allowLong: boolean },
 ): LayoutAnalysis {
+  void options;
   const duration = assertTimeMs(durationMs, "duration");
   const issues: LayoutIssue[] = [];
 
@@ -268,26 +269,6 @@ export function analyzeClips(
       }
     }
 
-    const isFinal = i === clips.length - 1;
-    const allowShort = options.allowShortFinal && isFinal;
-    if (clip.durationMs < MIN_CLIP_MS && clip.durationMs > 0 && !allowShort) {
-      issues.push({
-        code: "too-short",
-        message: `Clip ${clip.index + 1} is shorter than 2.00s.`,
-        clipIndex: i,
-        startMs: clip.startMs,
-        endMs: clip.endMs,
-      });
-    }
-    if (!options.allowLong && clip.durationMs > MAX_CLIP_MS) {
-      issues.push({
-        code: isFinal ? "unresolved" : "too-long",
-        message: `Clip ${clip.index + 1} is ${(clip.durationMs / 1000).toFixed(2)}s — add a split in this highlighted region (max 10.00s).`,
-        clipIndex: i,
-        startMs: clip.startMs,
-        endMs: clip.endMs,
-      });
-    }
   }
 
   const times = clips.flatMap((c) => [c.startMs, c.endMs]);
@@ -338,22 +319,8 @@ export function describeInvalidPlacement(
   prev: TimeMs,
   next: TimeMs,
 ): string {
-  const left = timeMs - prev;
-  const right = next - timeMs;
   if (timeMs <= prev || timeMs >= next) {
     return "Marker must sit strictly between neighboring boundaries.";
-  }
-  if (left < MIN_CLIP_MS) {
-    return `Left clip would be ${(left / 1000).toFixed(2)}s (minimum 2.00s).`;
-  }
-  if (right < MIN_CLIP_MS) {
-    return `Right clip would be ${(right / 1000).toFixed(2)}s (minimum 2.00s).`;
-  }
-  if (left > MAX_CLIP_MS) {
-    return `Left clip would be ${(left / 1000).toFixed(2)}s (maximum 10.00s).`;
-  }
-  if (right > MAX_CLIP_MS) {
-    return `Right clip would be ${(right / 1000).toFixed(2)}s (maximum 10.00s).`;
   }
   return "Invalid marker placement.";
 }
@@ -374,9 +341,7 @@ export function canInsertMarker(
     return { ok: false, reason: "A marker already exists at this time." };
   }
   const { prev, next } = neighborWindow(others, duration, time);
-  const left = time - prev;
-  const right = next - time;
-  if (left < MIN_CLIP_MS || right < MIN_CLIP_MS) {
+  if (time <= prev || time >= next) {
     return { ok: false, reason: describeInvalidPlacement(time, prev, next) };
   }
   return { ok: true };
@@ -388,18 +353,7 @@ export function isValidMarkerTime(
   durationMs: TimeMs,
   ignoreId?: string,
 ): { ok: true } | { ok: false; reason: string } {
-  const inserted = canInsertMarker(timeMs, markers, durationMs, ignoreId);
-  if (!inserted.ok) return inserted;
-  const duration = assertTimeMs(durationMs, "duration");
-  const time = assertTimeMs(timeMs, "marker");
-  const others = ignoreId ? markers.filter((m) => m.id !== ignoreId) : markers;
-  const { prev, next } = neighborWindow(others, duration, time);
-  const left = time - prev;
-  const right = next - time;
-  if (left > MAX_CLIP_MS || right > MAX_CLIP_MS) {
-    return { ok: false, reason: describeInvalidPlacement(time, prev, next) };
-  }
-  return { ok: true };
+  return canInsertMarker(timeMs, markers, durationMs, ignoreId);
 }
 
 export function unresolvedClips(layout: LayoutAnalysis): ClipDefinition[] {
@@ -499,34 +453,21 @@ export function tryMoveMarker(
 
   const prevBound = index > 0 ? sorted[index - 1]!.timeMs : 0;
   const nextBound = index + 1 < sorted.length ? sorted[index + 1]!.timeMs : duration;
-  const left = time - prevBound;
-  const right = nextBound - time;
 
   if (sorted.some((m, i) => i !== index && m.timeMs === time)) {
     return { ok: false, reason: "A marker already exists at this time.", markers };
   }
-  if (left < MIN_CLIP_MS || left > MAX_CLIP_MS) {
+  if (time <= prevBound || time >= nextBound) {
     return {
       ok: false,
       reason: describeInvalidPlacement(time, prevBound, nextBound),
       markers,
     };
   }
-  if (right >= MIN_CLIP_MS && right <= MAX_CLIP_MS) {
-    const next = sortMarkers(
-      markers.map((m) => (m.id === markerId ? { ...m, timeMs: time } : m)),
-    );
-    return { ok: true, markers: next };
-  }
-  if (right < MIN_CLIP_MS) {
-    return {
-      ok: false,
-      reason: describeInvalidPlacement(time, prevBound, nextBound),
-      markers,
-    };
-  }
-
-  return reflowFollowingMarkers(sorted, index, time, duration, markers);
+  const next = sortMarkers(
+    markers.map((m) => (m.id === markerId ? { ...m, timeMs: time } : m)),
+  );
+  return { ok: true, markers: next };
 }
 
 /**

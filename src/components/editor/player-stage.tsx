@@ -49,24 +49,30 @@ export function PlayerStage({
   onJumpEnd: () => void;
 }) {
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
-  const fromMedia = useRef(false);
+  const seekingRef = useRef(false);
+  const skipSeekEffect = useRef(false);
   const kind = asset.metadata.kind;
 
-  useEffect(() => {
+  function applySeek(ms: number) {
     const el = mediaRef.current;
     if (!el) return;
-    if (fromMedia.current) {
-      fromMedia.current = false;
+    const duration = Number.isFinite(el.duration) ? el.duration : 0;
+    const target = Math.max(0, duration > 0 ? Math.min(duration - 0.04, ms / 1000) : ms / 1000);
+    if (Math.abs(el.currentTime - target) < 0.05) return;
+    seekingRef.current = true;
+    try {
+      el.currentTime = target;
+    } catch {
+      seekingRef.current = false;
+    }
+  }
+
+  useEffect(() => {
+    if (skipSeekEffect.current) {
+      skipSeekEffect.current = false;
       return;
     }
-    const target = playheadMs / 1000;
-    if (Math.abs(el.currentTime - target) > 0.05) {
-      try {
-        el.currentTime = target;
-      } catch {
-        /* ignore seek races */
-      }
-    }
+    applySeek(playheadMs);
   }, [playheadMs]);
 
   useEffect(() => {
@@ -78,22 +84,36 @@ export function PlayerStage({
 
   function onTime() {
     const el = mediaRef.current;
-    if (!el) return;
+    if (!el || seekingRef.current) return;
     let t = el.currentTime * 1000;
     if (looping && selected) {
       if (t >= selected.endMs - 8) {
-        el.currentTime = selected.startMs / 1000;
+        applySeek(selected.startMs);
         t = selected.startMs;
       } else if (t < selected.startMs - 40) {
-        el.currentTime = selected.startMs / 1000;
+        applySeek(selected.startMs);
         t = selected.startMs;
       }
     }
     onPlayhead(t);
-    fromMedia.current = true;
   }
 
   const src = localUrl ?? "";
+
+  const mediaEvents = {
+    onTimeUpdate: onTime,
+    onSeeked: () => {
+      seekingRef.current = false;
+      const el = mediaRef.current;
+      if (!el) return;
+      skipSeekEffect.current = true;
+      onPlayhead(el.currentTime * 1000);
+    },
+    onLoadedMetadata: () => applySeek(playheadMs),
+    onPlay: () => onPlaying(true),
+    onPause: () => onPlaying(false),
+    onEnded: () => onPlaying(false),
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -107,10 +127,8 @@ export function PlayerStage({
               src={src}
               className="max-h-[min(48vh,520px)] w-full rounded-md object-contain"
               playsInline
-              onTimeUpdate={onTime}
-              onPlay={() => onPlaying(true)}
-              onPause={() => onPlaying(false)}
-              onEnded={() => onPlaying(false)}
+              preload="auto"
+              {...mediaEvents}
             />
           </div>
         ) : (
@@ -130,16 +148,22 @@ export function PlayerStage({
               }}
               src={src}
               className="sr-only"
-              onTimeUpdate={onTime}
-              onPlay={() => onPlaying(true)}
-              onPause={() => onPlaying(false)}
-              onEnded={() => onPlaying(false)}
+              preload="auto"
+              {...mediaEvents}
             />
           </div>
         )}
       </div>
-      <div className="border-border bg-card flex flex-col gap-2 border-t px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-1">
+      <div className="border-border bg-card border-t px-3 py-2">
+        <div className="mx-auto grid w-full max-w-5xl grid-cols-2 items-center gap-2">
+          <div className="font-mono flex justify-center text-sm tabular-nums tracking-tight sm:text-base">
+            <span>{formatTimecode(playheadMs)}</span>
+            <span className="text-muted-foreground">
+              {" "}
+              / {formatTimecode(asset.metadata.durationMs)}
+            </span>
+          </div>
+          <div className="flex items-center justify-center gap-1">
           <IconTip label="Previous clip">
             <Button size="icon-sm" variant="ghost" onClick={onPrev} aria-label="Previous clip">
               <ChevronLeft />
@@ -180,25 +204,7 @@ export function PlayerStage({
               <Repeat />
             </Button>
           </IconTip>
-        </div>
-        <div className="font-mono text-base tabular-nums tracking-tight sm:text-lg">
-          <span>{formatTimecode(playheadMs)}</span>
-          <span className="text-muted-foreground">
-            {" "}
-            / {formatTimecode(asset.metadata.durationMs)}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="bg-muted rounded-md px-2 py-1 font-mono text-xs tabular-nums">
-            {selected
-              ? `Clip ${selected.index + 1} of ${clips.length} · ${formatTimecode(selected.startMs)}–${formatTimecode(selected.endMs)}`
-              : `${clips.length} clips`}
-          </p>
-          <p className="text-muted-foreground hidden items-center gap-1.5 text-xs lg:flex">
-            <kbd>Space</kbd>
-            <kbd>M</kbd>
-            <kbd>L</kbd>
-          </p>
+          </div>
         </div>
       </div>
     </div>

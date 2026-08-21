@@ -62,6 +62,11 @@ export function ResultsStage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-border bg-muted/60 text-muted-foreground border-b px-3 py-2 text-sm">
+        Nothing is saved on your computer until you download it.{" "}
+        <span className="text-foreground font-medium">ZIP selected</span> puts a file named{" "}
+        <span className="font-mono text-xs">splitmark-clips.zip</span> in your Downloads folder.
+      </div>
       <div className="border-border bg-card flex flex-col gap-2 border-b px-3 py-2 sm:flex-row sm:items-center">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={onSelectAll}>
@@ -77,7 +82,7 @@ export function ResultsStage({
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <Button size="sm" onClick={onZip} disabled={selected.length === 0}>
             <Download className="size-3.5" />
-            ZIP selected
+            Save ZIP to Downloads
           </Button>
           {hasVideo ? (
             <>
@@ -198,7 +203,7 @@ export function ResultsStage({
                     <Button
                       size="icon-sm"
                       variant="ghost"
-                      aria-label="Download clip"
+                      aria-label="Save clip to Downloads"
                       onClick={() => onDownloadOne(clip.filename)}
                     >
                       <Download />

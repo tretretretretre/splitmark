@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTimecode, formatDurationSeconds, type TimeMs } from "@/lib/splitter/time";
 import type { ClipDefinition, SplitMarker } from "@/lib/splitter/types";
@@ -31,6 +31,9 @@ interface TimelineProps {
   onSelectClip: (id: string) => void;
   onSelectMarker: (id: string) => void;
   onAddMarker: (ms: TimeMs) => boolean;
+  onAddSplitAtPlayhead: () => void;
+  onRequestDeleteSplit: () => void;
+  canDeleteSplit: boolean;
   onMoveMarker: (id: string, ms: TimeMs) => boolean;
   onDeleteMarker: (id: string) => void;
   onZoom: (zoom: number) => void;
@@ -56,7 +59,9 @@ export function EditorTimeline(props: TimelineProps) {
     valid: boolean;
     markers: SplitMarker[] | null;
   } | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
   const [hoverMs, setHoverMs] = useState<number | null>(null);
+  const pointerOrigin = useRef<{ x: number; dragged: boolean } | null>(null);
   const trackWidth = Math.max(viewW, (props.durationMs / 1000) * props.zoom);
   const width = trackWidth + TRACK_PAD * 2;
   const liveMarkers = drag?.valid && drag.markers ? drag.markers : props.markers;
@@ -155,8 +160,8 @@ export function EditorTimeline(props: TimelineProps) {
       }
     }
 
-    if (props.kind === "video" && props.localUrl) {
-      const tileMs = Math.max(200, (TILE / props.zoom) * 1000);
+    if (props.kind === "video" && props.sessionId) {
+      const tileMs = Math.max(250, (TILE / props.zoom) * 1000);
       const first = Math.floor(startMs / tileMs);
       const last = Math.ceil(endMs / tileMs);
       for (let i = first; i <= last; i += 1) {
@@ -172,7 +177,7 @@ export function EditorTimeline(props: TimelineProps) {
           ctx.drawImage(cached, x, 4, TILE - 2, TRACK_H - 8);
           ctx.restore();
         } else if (!cached) {
-          queueClientThumb(t, props.localUrl, thumbsRef.current, () => setThumbTick((n) => n + 1));
+          queueServerThumb(t, props.sessionId, thumbsRef.current, () => setThumbTick((n) => n + 1));
         }
       }
     }
@@ -194,7 +199,7 @@ export function EditorTimeline(props: TimelineProps) {
       }
       ctx.globalAlpha = 1;
     }
-  }, [liveClips, selectedClipIndex, props.peaks, props.zoom, scroll, viewW, props.durationMs, props.kind, props.localUrl, props.unresolvedIndexes]);
+  }, [liveClips, selectedClipIndex, props.peaks, props.zoom, scroll, viewW, props.durationMs, props.kind, props.sessionId, props.unresolvedIndexes]);
 
   const ticks = useMemo(() => {
     const step = niceStep(props.zoom);
@@ -215,6 +220,7 @@ export function EditorTimeline(props: TimelineProps) {
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     props.onSelectMarker(marker.id);
+    props.onSeek(marker.timeMs);
     setDrag({ id: marker.id, ms: marker.timeMs, valid: true, markers: props.markers });
   }
 
@@ -228,6 +234,7 @@ export function EditorTimeline(props: TimelineProps) {
       valid: check.ok,
       markers: check.ok ? check.markers : null,
     });
+    props.onSeek(ms);
   }
 
   function endMarkerDrag(e: ReactPointerEvent) {
@@ -238,25 +245,43 @@ export function EditorTimeline(props: TimelineProps) {
 
   return (
     <div className="border-border bg-card flex min-h-0 flex-col border-t">
-      <div className="flex items-center justify-between gap-3 px-3 py-2">
-        <p className="text-muted-foreground min-w-0 truncate text-xs">
-          {props.hint ??
-            (props.mode === "auto"
-              ? "Automatic boundaries. Start and End stay locked. Switch to Manual to drag splits."
-              : "Double-click or press M to add a split. Highlighted regions are over 10s — keep adding until they are 10s or less.")}
-        </p>
+      <div className="flex items-center gap-3 px-3 py-2">
         <div className="flex items-center gap-1">
-          <Button size="icon-sm" variant="ghost" aria-label="Zoom out" onClick={() => props.onZoom(props.zoom / 1.25)}>
-            <Minus />
+          <Button size="icon" variant="outline" aria-label="Zoom out" onClick={() => props.onZoom(props.zoom / 1.25)}>
+            <Minus className="size-5" />
           </Button>
-          <span className="text-muted-foreground w-16 text-center font-mono text-[11px] tabular-nums">
+          <span className="text-muted-foreground w-20 text-center font-mono text-sm tabular-nums">
             {Math.round(props.zoom)} px/s
           </span>
-          <Button size="icon-sm" variant="ghost" aria-label="Zoom in" onClick={() => props.onZoom(props.zoom * 1.25)}>
-            <Plus />
+          <Button size="icon" variant="outline" aria-label="Zoom in" onClick={() => props.onZoom(props.zoom * 1.25)}>
+            <Plus className="size-5" />
           </Button>
         </div>
+        <p className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
+          {props.hint ??
+            "Ruler moves playhead. Waveform left-click adds a cut, right-click deletes a marker."}
+        </p>
       </div>
+      <div className="flex min-h-0">
+        <div className="border-border bg-muted/40 flex w-[8.75rem] shrink-0 flex-col justify-center gap-2 border-r px-2 py-3">
+          <Button size="sm" className="w-full" onClick={props.onAddSplitAtPlayhead}>
+            <Plus className="size-3.5" />
+            Add split
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="w-full"
+            disabled={!props.canDeleteSplit}
+            onClick={props.onRequestDeleteSplit}
+          >
+            <Trash2 className="size-3.5" />
+            Delete split
+          </Button>
+          <p className="text-muted-foreground text-[10px] leading-snug">
+            Waveform: left-click adds a cut. Right-click deletes it.
+          </p>
+        </div>
       <div
         ref={scroller}
         className="relative overflow-x-auto overflow-y-hidden"
@@ -270,14 +295,67 @@ export function EditorTimeline(props: TimelineProps) {
         <div
           className="relative"
           style={{ width, height: RULER_H + CLIP_H + TRACK_H }}
-          onPointerDown={(e) => {
-            if ((e.target as HTMLElement).dataset.marker) return;
-            seekFromEvent(e);
+          onPointerMove={(e) => {
+            const ms = timeFromX(e.clientX);
+            setHoverMs(ms);
+            if (pointerOrigin.current && Math.abs(e.clientX - pointerOrigin.current.x) > 5) {
+              pointerOrigin.current.dragged = true;
+            }
+            if (scrubbing && !drag) seekFromEvent(e);
           }}
-          onDoubleClick={(e) => props.onAddMarker(timeFromX(e.clientX))}
-          onPointerMove={(e) => setHoverMs(timeFromX(e.clientX))}
-          onPointerLeave={() => setHoverMs(null)}
+          onPointerLeave={() => {
+            if (!scrubbing) setHoverMs(null);
+          }}
         >
+          <div
+            className="absolute top-0 left-0 z-10 cursor-ew-resize"
+            style={{ width, height: RULER_H + CLIP_H }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              pointerOrigin.current = { x: e.clientX, dragged: false };
+              setScrubbing(true);
+              seekFromEvent(e);
+            }}
+            onPointerMove={(e) => {
+              if (!scrubbing) return;
+              seekFromEvent(e);
+            }}
+            onPointerUp={() => {
+              pointerOrigin.current = null;
+              setScrubbing(false);
+            }}
+            onPointerCancel={() => {
+              pointerOrigin.current = null;
+              setScrubbing(false);
+            }}
+          />
+          <div
+            className="absolute left-0 z-10"
+            style={{ top: RULER_H + CLIP_H, width, height: TRACK_H }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              if ((e.target as HTMLElement).dataset.marker) return;
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              pointerOrigin.current = { x: e.clientX, dragged: false };
+            }}
+            onPointerMove={(e) => {
+              if (pointerOrigin.current && Math.abs(e.clientX - pointerOrigin.current.x) > 5) {
+                pointerOrigin.current.dragged = true;
+              }
+            }}
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerUp={(e) => {
+              const origin = pointerOrigin.current;
+              pointerOrigin.current = null;
+              if (e.button !== 0 || drag || !origin || origin.dragged) return;
+              if ((e.target as HTMLElement).dataset.marker) return;
+              props.onAddMarker(timeFromX(e.clientX));
+            }}
+            onPointerCancel={() => {
+              pointerOrigin.current = null;
+            }}
+          />
           <div className="border-border bg-muted/50 text-muted-foreground relative border-b font-mono text-[10px]" style={{ height: RULER_H }}>
             {ticks
               .filter((t) => t > 0 && t < props.durationMs)
@@ -301,21 +379,9 @@ export function EditorTimeline(props: TimelineProps) {
                 <button
                   key={clip.id}
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    props.onSelectClip(clip.id);
-                    props.onSeek(
-                      unresolved
-                        ? Math.round((clip.startMs + clip.endMs) / 2)
-                        : clip.startMs,
-                    );
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    props.onAddMarker(Math.round((clip.startMs + clip.endMs) / 2));
-                  }}
+                  tabIndex={-1}
                   className={cn(
-                    "absolute top-1 h-6 overflow-hidden rounded-sm px-2 text-left text-[11px] font-medium",
+                    "pointer-events-none absolute top-1 h-6 overflow-hidden rounded-sm px-2 text-left text-[11px] font-medium",
                     unresolved
                       ? "bg-destructive text-destructive-foreground"
                       : selected
@@ -366,17 +432,32 @@ export function EditorTimeline(props: TimelineProps) {
                     : `Marker ${formatTimecode(ms)}`
                 }
                 className={cn(
-                  "absolute top-6 z-20 flex h-[calc(100%-24px)] w-6 -translate-x-1/2 flex-col items-center",
+                  "absolute z-30 flex w-8 -translate-x-1/2 flex-col items-center",
                   locked ? "cursor-default" : "cursor-ew-resize",
+                  props.selectedMarkerId === marker.id && "z-40",
                 )}
-                style={{ left: TRACK_PAD + (ms / 1000) * props.zoom }}
+                style={{
+                  left: TRACK_PAD + (ms / 1000) * props.zoom,
+                  top: RULER_H + CLIP_H,
+                  height: TRACK_H,
+                }}
                 onPointerDown={(e) => {
+                  if (e.button !== 0) {
+                    e.stopPropagation();
+                    return;
+                  }
                   if (locked) {
                     e.stopPropagation();
                     props.onSelectMarker(marker.id);
                     return;
                   }
                   startMarkerDrag(e, marker);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (locked) return;
+                  props.onDeleteMarker(marker.id);
                 }}
                 onPointerMove={locked ? undefined : onMarkerMove}
                 onPointerUp={locked ? undefined : endMarkerDrag}
@@ -409,14 +490,30 @@ export function EditorTimeline(props: TimelineProps) {
               </button>
             );
           })}
+          {liveMarkers.map((marker) => {
+            const ms =
+              drag && drag.id === marker.id && !drag.valid ? drag.ms : marker.timeMs;
+            return (
+              <div
+                key={`${marker.id}-line`}
+                className="pointer-events-none absolute top-0 z-20 h-full w-px -translate-x-1/2"
+                style={{
+                  left: TRACK_PAD + (ms / 1000) * props.zoom,
+                  background: "var(--color-marker)",
+                  opacity: 0.55,
+                }}
+              />
+            );
+          })}
           <div
-            className="pointer-events-none absolute top-0 z-40 h-full -translate-x-1/2"
+            className="pointer-events-none absolute top-0 z-20 h-full -translate-x-1/2"
             style={{ left: TRACK_PAD + (props.playheadMs / 1000) * props.zoom }}
           >
-            <div className="bg-playhead mx-auto size-2 rotate-45" />
-            <div className="bg-playhead mx-auto h-[calc(100%-8px)] w-px" />
+            <div className="bg-playhead mx-auto size-2.5 rotate-45" />
+            <div className="bg-playhead mx-auto h-[calc(100%-10px)] w-0.5" />
           </div>
         </div>
+      </div>
       </div>
       <p className="text-muted-foreground h-6 px-3 py-1 font-mono text-[10px] tabular-nums">
         {hoverMs != null ? formatTimecode(hoverMs) : "\u00a0"}
@@ -432,73 +529,46 @@ function niceStep(pxPerSecond: number): number {
   return found * 1000;
 }
 
-let captureVideo: HTMLVideoElement | null = null;
-let captureBusy = false;
-const captureQueue: Array<() => void> = [];
+let thumbInFlight = 0;
+const thumbQueue: Array<() => void> = [];
+const THUMB_LIMIT = 4;
 
-function getCaptureVideo(): HTMLVideoElement {
-  if (!captureVideo) {
-    captureVideo = document.createElement("video");
-    captureVideo.muted = true;
-    captureVideo.playsInline = true;
-    captureVideo.preload = "auto";
-  }
-  return captureVideo;
-}
-
-function queueClientThumb(
+function queueServerThumb(
   timeMs: number,
-  src: string,
+  sessionId: string,
   cache: Map<number, HTMLImageElement | "loading">,
   onReady: () => void,
 ) {
   cache.set(timeMs, "loading");
   const job = () => {
-    const video = getCaptureVideo();
-    if (video.src !== src) {
-      video.src = src;
-    }
-    const onSeeked = () => {
-      video.removeEventListener("seeked", onSeeked);
-      try {
-        const c = document.createElement("canvas");
-        c.width = 192;
-        c.height = 108;
-        const ctx = c.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, 192, 108);
-          const img = new Image();
-          img.src = c.toDataURL("image/jpeg", 0.62);
-          img.onload = () => {
-            cache.set(timeMs, img);
-            onReady();
-          };
-        }
-      } catch {
-        cache.delete(timeMs);
-      }
-      captureBusy = false;
-      const next = captureQueue.shift();
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      cache.set(timeMs, img);
+      onReady();
+      thumbInFlight -= 1;
+      const next = thumbQueue.shift();
       if (next) {
-        captureBusy = true;
+        thumbInFlight += 1;
         next();
       }
     };
-    video.addEventListener("seeked", onSeeked);
-    const t = Math.min((video.duration || timeMs / 1000) - 0.04, timeMs / 1000);
-    try {
-      video.currentTime = Math.max(0, t);
-    } catch {
-      video.removeEventListener("seeked", onSeeked);
+    img.onerror = () => {
       cache.delete(timeMs);
-      captureBusy = false;
-    }
+      thumbInFlight -= 1;
+      const next = thumbQueue.shift();
+      if (next) {
+        thumbInFlight += 1;
+        next();
+      }
+    };
+    img.src = `/api/media/${sessionId}/thumbnail?t=${Math.round(timeMs)}`;
   };
-  if (captureBusy) {
-    if (captureQueue.length < 24) captureQueue.push(job);
+  if (thumbInFlight >= THUMB_LIMIT) {
+    if (thumbQueue.length < 40) thumbQueue.push(job);
     else cache.delete(timeMs);
   } else {
-    captureBusy = true;
+    thumbInFlight += 1;
     job();
   }
 }

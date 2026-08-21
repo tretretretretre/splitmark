@@ -118,7 +118,7 @@ describe("automatic splits 5–10 seconds", () => {
   });
 });
 
-describe("manual 2s minimum and 10s maximum", () => {
+describe("manual cuts of any length", () => {
   it("accepts a 2-second clip", () => {
     const layout = buildLayout({
       durationMs: 8_000,
@@ -130,54 +130,44 @@ describe("manual 2s minimum and 10s maximum", () => {
     assert.equal(layout.clips[0]!.durationMs, 2_000);
   });
 
-  it("rejects a clip shorter than 2 seconds", () => {
+  it("accepts a cut closer than 2 seconds to a neighbor", () => {
     const result = tryAddMarker(1_500, [], 8_000);
-    assert.equal(result.ok, false);
-    assert.match(result.reason ?? "", /2\.00s/);
-  });
-
-  it("accepts a 10-second clip", () => {
+    assert.equal(result.ok, true);
     const layout = buildLayout({
-      durationMs: 10_000,
+      durationMs: 8_000,
       mode: "manual",
       autoDurationMs: 5_000,
-      markers: [],
+      markers: result.markers,
     });
     assert.equal(layout.valid, true);
-    assert.equal(layout.clips[0]!.durationMs, 10_000);
+    assert.equal(layout.clips[0]!.durationMs, 1_500);
   });
 
-  it("rejects a clip longer than 10 seconds", () => {
+  it("accepts a clip longer than 10 seconds", () => {
     const layout = buildLayout({
       durationMs: 12_000,
       mode: "manual",
       autoDurationMs: 5_000,
       markers: [],
     });
-    assert.equal(layout.valid, false);
-    assert.ok(layout.issues.some((i) => i.code === "unresolved" || i.code === "too-long"));
+    assert.equal(layout.valid, true);
+    assert.equal(layout.clips[0]!.durationMs, 12_000);
   });
 
-  it("allows placing a marker that leaves a neighbor longer than 10s", () => {
+  it("lets a marker leave a long neighboring region", () => {
     const result = tryAddMarker(10_000, [], 50_000);
     assert.equal(result.ok, true);
-    assert.deepEqual(
-      result.markers.map((m) => m.timeMs),
-      [10_000],
-    );
     const layout = buildLayout({
       durationMs: 50_000,
       mode: "manual",
       autoDurationMs: 5_000,
       markers: result.markers,
     });
-    assert.equal(layout.valid, false);
-    assert.ok(layout.issues.some((i) => i.code === "too-long" || i.code === "unresolved"));
-  });
-
-  it("still rejects a marker closer than 2s to a neighbor", () => {
-    const result = tryAddMarker(10_001, [], 12_000);
-    assert.equal(result.ok, false);
+    assert.equal(layout.valid, true);
+    assert.deepEqual(
+      layout.clips.map((c) => c.durationMs),
+      [10_000, 40_000],
+    );
   });
 });
 
@@ -185,7 +175,7 @@ describe("invalid marker placement", () => {
   it("does not mutate markers on failure", () => {
     const original = [makeMarker(5_000)];
     const snapshot = original.map((m) => ({ ...m }));
-    const result = tryAddMarker(500, original, 10_000);
+    const result = tryAddMarker(5_000, original, 10_000);
     assert.equal(result.ok, false);
     assert.deepEqual(original, snapshot);
     assert.equal(result.markers.length, 1);
@@ -218,98 +208,27 @@ describe("moving and deleting markers", () => {
     );
   });
 
-  it("reflows following markers when the next clip would exceed 10s", () => {
+  it("moves a marker without shifting later cuts", () => {
     const markers = [10_000, 20_000, 30_000, 40_000].map((t) => makeMarker(t));
     const moved = tryMoveMarker(markers[0]!.id, 7_000, markers, 50_000);
     assert.equal(moved.ok, true);
-    assert.equal(moved.cascaded, true);
     assert.deepEqual(
       moved.markers.map((m) => m.timeMs),
-      [7_000, 17_000, 27_000, 37_000, 40_000],
+      [7_000, 20_000, 30_000, 40_000],
     );
     assert.equal(moved.markers[1]!.id, markers[1]!.id);
-    assert.equal(moved.markers[2]!.id, markers[2]!.id);
-    assert.equal(moved.markers[3]!.id, markers[3]!.id);
-    const clips = clipsFromMarkers(50_000, moved.markers);
-    assert.deepEqual(
-      clips.map((c) => c.durationMs),
-      [7_000, 10_000, 10_000, 10_000, 3_000, 10_000],
-    );
   });
 
-  it("does not reflow when the next clip stays at or under 10s", () => {
-    const a = makeMarker(5_000);
-    const b = makeMarker(10_000);
-    const c = makeMarker(15_000);
-    const moved = tryMoveMarker(a.id, 3_000, [a, b, c], 20_000);
-    assert.equal(moved.ok, true);
-    assert.equal(moved.cascaded, undefined);
-    assert.deepEqual(
-      moved.markers.map((m) => m.timeMs),
-      [3_000, 10_000, 15_000],
-    );
-  });
-
-  it("preserves mixed following clip lengths while reflowing", () => {
-    const a = makeMarker(10_000);
-    const b = makeMarker(20_000);
-    const c = makeMarker(24_000);
-    const moved = tryMoveMarker(a.id, 6_000, [a, b, c], 34_000);
-    assert.equal(moved.ok, true);
-    assert.equal(moved.cascaded, true);
-    assert.deepEqual(
-      moved.markers.map((m) => m.timeMs),
-      [6_000, 16_000, 20_000, 24_000],
-    );
-    assert.equal(moved.markers[1]!.id, b.id);
-    assert.equal(moved.markers[2]!.id, c.id);
-    assert.deepEqual(
-      clipsFromMarkers(34_000, moved.markers).map((clip) => clip.durationMs),
-      [6_000, 10_000, 4_000, 4_000, 10_000],
-    );
-  });
-
-  it("adds a tail marker when a last-marker move would leave more than 10s", () => {
-    const a = makeMarker(10_000);
-    const b = makeMarker(20_000);
-    const moved = tryMoveMarker(b.id, 12_000, [a, b], 30_000);
-    assert.equal(moved.ok, true);
-    assert.equal(moved.cascaded, true);
-    assert.deepEqual(
-      moved.markers.map((m) => m.timeMs),
-      [10_000, 12_000, 20_000],
-    );
-    assert.deepEqual(
-      clipsFromMarkers(30_000, moved.markers).map((c) => c.durationMs),
-      [10_000, 2_000, 8_000, 10_000],
-    );
-  });
-
-  it("snaps the extra tail marker so the final clip stays at least 2s", () => {
-    const a = makeMarker(10_000);
-    const moved = tryMoveMarker(a.id, 9_000, [a], 20_000);
-    assert.equal(moved.ok, true);
-    assert.equal(moved.cascaded, true);
-    assert.deepEqual(
-      moved.markers.map((m) => m.timeMs),
-      [9_000, 11_000],
-    );
-    assert.deepEqual(
-      clipsFromMarkers(20_000, moved.markers).map((c) => c.durationMs),
-      [9_000, 2_000, 9_000],
-    );
-  });
-
-  it("still refuses a move that would shrink the previous clip below 2s", () => {
+  it("allows a previous clip shorter than 2s", () => {
     const a = makeMarker(10_000);
     const b = makeMarker(20_000);
     const result = tryMoveMarker(a.id, 1_000, [a, b], 30_000);
-    assert.equal(result.ok, false);
-    assert.equal(result.markers[0]!.timeMs, 10_000);
+    assert.equal(result.ok, true);
+    assert.equal(result.markers[0]!.timeMs, 1_000);
     assert.equal(result.markers[1]!.timeMs, 20_000);
   });
 
-  it("keeps locked start and end markers while spawning extras from EOF", () => {
+  it("keeps locked start and end markers when moving a cut", () => {
     const a = makeMarker(10_000);
     const b = makeMarker(20_000);
     const c = makeMarker(30_000);
@@ -328,7 +247,7 @@ describe("moving and deleting markers", () => {
     assert.equal(moved.markers.at(-1)!.timeMs, 50_000);
     assert.deepEqual(
       moved.markers.filter((m) => m.kind !== "start" && m.kind !== "end").map((m) => m.timeMs),
-      [7_000, 17_000, 27_000, 37_000, 40_000],
+      [7_000, 20_000, 30_000, 40_000],
     );
   });
 
@@ -372,7 +291,7 @@ describe("moving and deleting markers", () => {
     assert.equal(result.markers[0]!.id, b.id);
   });
 
-  it("allows deleting a marker even if the merged clip exceeds 10s", () => {
+  it("allows deleting a marker even if the merged clip is long", () => {
     const a = makeMarker(8_000);
     const result = tryDeleteMarker(a.id, [a], 16_000);
     assert.equal(result.ok, true);
@@ -383,8 +302,8 @@ describe("moving and deleting markers", () => {
       autoDurationMs: 5_000,
       markers: result.markers,
     });
-    assert.equal(layout.valid, false);
-    assert.ok(layout.issues.some((i) => i.code === "too-long" || i.code === "unresolved"));
+    assert.equal(layout.valid, true);
+    assert.equal(layout.clips[0]!.durationMs, 16_000);
   });
 });
 
@@ -452,7 +371,7 @@ describe("gaps, overlaps, coverage, numbering", () => {
 
   it("processing plan throws on an invalid layout", () => {
     const layout = buildLayout({
-      durationMs: 15_000,
+      durationMs: 0,
       mode: "manual",
       autoDurationMs: 5_000,
       markers: [],

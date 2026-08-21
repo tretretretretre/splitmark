@@ -54,7 +54,7 @@ await page.screenshot({ path: shot("editor-playing.png") });
 await page.getByRole("button", { name: "Pause" }).click().catch(() => {});
 
 await page.getByRole("button", { name: "Create clips" }).click();
-await page.getByRole("button", { name: "ZIP selected" }).waitFor({ timeout: 120000 });
+await page.getByRole("button", { name: "Save ZIP to Downloads" }).waitFor({ timeout: 120000 });
 await page.waitForTimeout(500);
 await page.screenshot({ path: shot("results-video.png"), fullPage: true });
 const clipCards = await page.getByText(/Clip \d+/).count();

@@ -33,7 +33,7 @@ export function UploadStage({
         Splitmark
       </h1>
       <p className="text-muted-foreground mt-4 max-w-md text-center text-pretty leading-relaxed">
-        Drop a file onto the bench, mark 2–10 second clips, and export numbered
+        Drop a file onto the bench, cut it wherever you want, and export numbered
         files, start frames, and transcripts.
       </p>
 
@@ -131,7 +131,7 @@ export function UploadStage({
           Video or audio, any common format.
         </Step>
         <Step n="2" title="Mark">
-          Auto 5–10s cuts, or place splits by hand.
+          Auto equal cuts, or place splits by hand.
         </Step>
         <Step n="3" title="Export">
           Numbered clips, frames, and transcripts.

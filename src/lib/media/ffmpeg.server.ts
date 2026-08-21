@@ -242,6 +242,14 @@ export function msToFfmpeg(ms: TimeMs): string {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}.${pad(millis, 3)}`;
 }
 
+function splitAccurateSeek(startMs: TimeMs): { coarse: string; fine: string } {
+  const preroll = Math.min(startMs, 2_000);
+  return {
+    coarse: msToFfmpeg(startMs - preroll),
+    fine: msToFfmpeg(preroll),
+  };
+}
+
 export async function cutClip(args: {
   inputPath: string;
   outputPath: string;
@@ -279,6 +287,8 @@ export async function cutClip(args: {
     return;
   }
 
+  const seek = splitAccurateSeek(args.startMs);
+
   if (!args.hasVideo) {
     const audioArgs =
       ext === ".wav"
@@ -291,9 +301,11 @@ export async function cutClip(args: {
     await runFfmpeg(
       [
         "-ss",
-        start,
+        seek.coarse,
         "-i",
         args.inputPath,
+        "-ss",
+        seek.fine,
         "-t",
         duration,
         "-vn",
@@ -317,22 +329,22 @@ export async function cutClip(args: {
     "yuv420p",
   ];
   const audioEncode = args.hasAudio
-    ? ["-c:a", "aac", "-b:a", "192k"]
+    ? ["-c:a", "aac", "-b:a", "192k", "-af", "aresample=async=1"]
     : ["-an"];
   await runFfmpeg(
     [
       "-ss",
-      start,
+      seek.coarse,
       "-i",
       args.inputPath,
+      "-ss",
+      seek.fine,
       "-t",
       duration,
       ...videoEncode,
       ...audioEncode,
       "-movflags",
       "+faststart",
-      "-avoid_negative_ts",
-      "make_zero",
       "-y",
       args.outputPath,
     ],
@@ -347,12 +359,15 @@ export async function extractStartFrame(args: {
   signal?: AbortSignal;
 }): Promise<void> {
   await mkdir(path.dirname(args.outputPath), { recursive: true });
+  const seek = splitAccurateSeek(args.timeMs);
   await runFfmpeg(
     [
       "-ss",
-      msToFfmpeg(args.timeMs),
+      seek.coarse,
       "-i",
       args.inputPath,
+      "-ss",
+      seek.fine,
       "-frames:v",
       "1",
       "-q:v",

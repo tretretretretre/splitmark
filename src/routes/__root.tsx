@@ -15,7 +15,7 @@ export const Route = createRootRoute({
       { title: APP_NAME },
       {
         name: "description",
-        content: "Precision clip splitting for video and audio. Automatic 5–10 second cuts or manual markers.",
+        content: "Precision clip splitting for video and audio. Automatic equal cuts or manual markers of any length.",
       },
       { name: "theme-color", content: "#eef2f6" },
     ],

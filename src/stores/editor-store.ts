@@ -19,7 +19,6 @@ import {
   tryAddMarker,
   tryDeleteMarker,
   tryMoveMarker,
-  unresolvedClips,
 } from "@/lib/splitter/split-engine";
 
 export type Phase = "idle" | "uploading" | "editing" | "processing" | "results";
@@ -255,16 +254,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const added = result.markers.find(
       (m) => !current.markers.some((old) => old.id === m.id),
     );
-    const unresolved = unresolvedClips(layout);
-    const hint =
-      unresolved.length > 0
-        ? unresolved.length === 1
-          ? `Clip ${unresolved[0]!.index + 1} is ${(unresolved[0]!.durationMs / 1000).toFixed(2)}s — add a split in the highlighted region.`
-          : `${unresolved.length} regions are longer than 10s — add splits in the highlighted sections.`
-        : null;
     set({
       markers: result.markers,
-      markerHint: hint,
+      markerHint: null,
       mode: "manual",
       selectedClipId: clip?.id ?? current.selectedClipId,
       selectedMarkerId: added?.id ?? current.selectedMarkerId,
@@ -288,9 +280,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const clip = clipAtTime(layout.clips, playheadMs) ?? layout.clips[0] ?? null;
     set({
       markers: result.markers,
-      markerHint: result.cascaded
-        ? "Following splits kept their lengths. Extra cuts spawn 10s back from the end."
-        : null,
+      markerHint: null,
       mode: "manual",
       selectedClipId: clip?.id ?? null,
       isPlaying: false,
@@ -316,15 +306,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       autoDurationMs,
       markers: result.markers,
     });
-    const unresolved = unresolvedClips(layout);
-    const hint =
-      unresolved.length > 0
-        ? `${unresolved.length} region${unresolved.length === 1 ? "" : "s"} longer than 10s — add a split in each highlighted section.`
-        : null;
     set({
       markers: result.markers,
       selectedMarkerId: null,
-      markerHint: hint,
+      markerHint: null,
+      mode: "manual",
       selectedClipId: clipAtTime(layout.clips, playheadMs)?.id ?? layout.clips[0]?.id ?? null,
     });
     return true;
@@ -359,7 +345,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       markers: duration > 0 ? ensureTerminalMarkers([], duration) : [],
       selectedMarkerId: null,
       mode: "manual",
-      markerHint: "Add splits until every highlighted region is 10.00s or less. Start and end stay locked.",
+      markerHint: "All cuts cleared. Add splits anywhere on the time bar. Start and end stay locked.",
     });
   },
   setMarkerHint: (markerHint) => set({ markerHint }),

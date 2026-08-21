@@ -295,7 +295,7 @@ async function runFrames(job: ProcessingJob, clipIds: string[]) {
     updateJob(job, {
       status: "completed",
       stage: "Done.",
-      message: `Saved ${images.length} starting frames.`,
+      message: `Start frames ready for ${selected.length} clips.`,
       current: selected.length,
     });
   } catch (err) {
@@ -484,7 +484,7 @@ async function runZip(job: ProcessingJob, filenames: string[]) {
   try {
     const session = await loadSession(job.sessionId);
     if (!session) throw new Error("Media session not found.");
-    const zipName = `splitmark_${session.id.slice(0, 8)}.zip`;
+    const zipName = "splitmark-clips.zip";
     const zipPath = path.join(clipDir(session.id), zipName);
     await mkdir(clipDir(session.id), { recursive: true });
     await new Promise<void>((resolve, reject) => {
