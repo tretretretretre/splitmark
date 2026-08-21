@@ -1,0 +1,228 @@
+import { useMemo, useState } from "react";
+import {
+  Download,
+  ImageIcon,
+  Pause,
+  Play,
+  Subtitles,
+  VolumeX,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { fileUrl } from "@/lib/media/client";
+import { formatDurationSeconds, formatTimecode } from "@/lib/splitter/time";
+import type { GeneratedClip, GeneratedImage, Transcript } from "@/lib/splitter/types";
+import { cn } from "@/lib/utils";
+
+export function ResultsStage({
+  sessionId,
+  clips,
+  images,
+  transcripts,
+  selectedIds,
+  playingId,
+  transcriptionAvailable,
+  onToggle,
+  onSelectAll,
+  onClear,
+  onPlay,
+  onFrames,
+  onMute,
+  onTranscribe,
+  onZip,
+  onDownloadOne,
+}: {
+  sessionId: string;
+  clips: GeneratedClip[];
+  images: GeneratedImage[];
+  transcripts: Transcript[];
+  selectedIds: string[];
+  playingId: string | null;
+  transcriptionAvailable: boolean;
+  onToggle: (id: string) => void;
+  onSelectAll: () => void;
+  onClear: () => void;
+  onPlay: (id: string | null) => void;
+  onFrames: () => void;
+  onMute: () => void;
+  onTranscribe: () => void;
+  onZip: () => void;
+  onDownloadOne: (filename: string) => void;
+}) {
+  const selected = useMemo(
+    () => clips.filter((c) => selectedIds.includes(c.id)),
+    [clips, selectedIds],
+  );
+  const hasVideo = clips.some((c) => c.hasVideo);
+  const [openText, setOpenText] = useState<string | null>(null);
+  const playing = clips.find((c) => c.id === playingId) ?? null;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-border flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <Button size="sm" variant="outline" onClick={onSelectAll}>
+          Select all
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClear}>
+          Clear
+        </Button>
+        <span className="text-muted-foreground font-mono text-xs tabular-nums">
+          {selected.length} selected
+        </span>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Button size="sm" onClick={onZip} disabled={selected.length === 0}>
+            <Download className="size-3.5" />
+            ZIP selected
+          </Button>
+          {hasVideo ? (
+            <>
+              <Button size="sm" variant="secondary" onClick={onFrames} disabled={selected.length === 0}>
+                <ImageIcon className="size-3.5" />
+                Start frames
+              </Button>
+              <Button size="sm" variant="secondary" onClick={onMute} disabled={selected.length === 0}>
+                <VolumeX className="size-3.5" />
+                Remove audio
+              </Button>
+            </>
+          ) : null}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onTranscribe}
+            disabled={selected.length === 0 || !transcriptionAvailable}
+            title={
+              transcriptionAvailable
+                ? "Transcribe selected clips"
+                : "Transcription is not available in this environment"
+            }
+          >
+            <Subtitles className="size-3.5" />
+            Transcribe
+          </Button>
+        </div>
+      </div>
+      {playing ? (
+        <div className="bg-background border-border border-b p-3">
+          {playing.hasVideo ? (
+            <video
+              key={playing.filename}
+              className="mx-auto max-h-72 w-full max-w-3xl rounded-lg"
+              src={fileUrl(sessionId, playing.filename)}
+              controls
+              autoPlay
+            />
+          ) : (
+            <audio
+              key={playing.filename}
+              className="mx-auto block w-full max-w-3xl"
+              src={fileUrl(sessionId, playing.filename)}
+              controls
+              autoPlay
+            />
+          )}
+        </div>
+      ) : null}
+      <ScrollArea className="min-h-0 flex-1">
+        <ul className="divide-border divide-y">
+          {clips.map((clip) => {
+            const image = images.find((i) => i.clipId === clip.id);
+            const transcript = transcripts.find((t) => t.clipId === clip.id);
+            const checked = selectedIds.includes(clip.id);
+            return (
+              <li
+                key={clip.id}
+                className={cn(
+                  "flex gap-3 px-3 py-3",
+                  checked ? "bg-accent/40" : undefined,
+                )}
+              >
+                <Checkbox
+                  checked={checked}
+                  onCheckedChange={() => onToggle(clip.id)}
+                  aria-label={`Select clip ${clip.index + 1}`}
+                  className="mt-2"
+                />
+                <div className="bg-muted size-16 shrink-0 overflow-hidden rounded-md">
+                  {image ? (
+                    <img
+                      src={fileUrl(sessionId, image.filename)}
+                      alt=""
+                      className="size-full object-cover"
+                    />
+                  ) : clip.hasVideo ? (
+                    <video
+                      src={`${fileUrl(sessionId, clip.filename)}#t=0.05`}
+                      className="size-full object-cover"
+                      muted
+                      playsInline
+                      preload="metadata"
+                    />
+                  ) : (
+                    <div className="text-muted-foreground flex size-full items-center justify-center font-mono text-xs">
+                      {String(clip.index + 1).padStart(3, "0")}
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <p className="text-sm font-medium">Clip {clip.index + 1}</p>
+                    <p className="text-muted-foreground font-mono text-xs tabular-nums">
+                      {clip.filename}
+                    </p>
+                  </div>
+                  <p className="text-muted-foreground mt-1 font-mono text-xs tabular-nums">
+                    {formatTimecode(clip.startMs)} → {formatTimecode(clip.endMs)} ·{" "}
+                    {formatDurationSeconds(clip.durationMs)} · {formatBytes(clip.sizeBytes)}
+                  </p>
+                  {transcript ? (
+                    <button
+                      type="button"
+                      className="mt-2 line-clamp-2 text-left text-sm leading-relaxed"
+                      onClick={() =>
+                        setOpenText(openText === transcript.id ? null : transcript.id)
+                      }
+                    >
+                      {transcript.text}
+                    </button>
+                  ) : null}
+                  {openText === transcript?.id && transcript ? (
+                    <pre className="bg-muted mt-2 max-h-40 overflow-auto rounded-md p-2 text-xs leading-relaxed whitespace-pre-wrap">
+                      {transcript.text}
+                    </pre>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 flex-col gap-1">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={playingId === clip.id ? "Hide player" : "Play clip"}
+                    onClick={() => onPlay(playingId === clip.id ? null : clip.id)}
+                  >
+                    {playingId === clip.id ? <Pause /> : <Play />}
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Download clip"
+                    onClick={() => onDownloadOne(clip.filename)}
+                  >
+                    <Download />
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </ScrollArea>
+    </div>
+  );
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
